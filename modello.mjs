@@ -235,16 +235,43 @@ export function revised(record, kind, key, data, device, modifiedAt = new Date()
   return entry;
 }
 
+const defaultCategories = {
+  context: ['Sera', 'Weekend', 'Casa', 'Ufficio', 'Viaggio'],
+  time: ['15m', '1h', '4h', '1g'], energy: ['Bassa', 'Media', 'Alta'],
+};
+const categorySeeds = Object.entries(defaultCategories).flatMap(([dimension, names]) =>
+  names.map(title => ({ title, dimension, archived: false }))
+).map((data, index) => ({
+  id: '00000000-0000-4000-8000-' + String(index + 100).padStart(12, '0'), data,
+}));
+const defaultPosition = new Map(categorySeeds.map(({ id }, index) => [id, index]));
+
 export function initialRecords() {
-  const defaults = {
-    context: ['Sera', 'Weekend', 'Casa', 'Ufficio', 'Viaggio'],
-    time: ['15m', '1h', '4h', '1g'], energy: ['Bassa', 'Media', 'Alta'],
-  };
-  let index = 100;
-  return Object.entries(defaults).flatMap(([dimension, names]) => names.map(name =>
-    revised(undefined, 'category', '00000000-0000-4000-8000-' + String(index++).padStart(12, '0'),
-      { title: name, dimension, archived: false }, seedDevice, '2000-01-01T00:00:00.000Z')
-  ));
+  return categorySeeds.map(({ id, data }) =>
+    revised(undefined, 'category', id, data, seedDevice, '2000-01-01T00:00:00.000Z')
+  );
+}
+
+// UUIDv7 conserva l’ordine di creazione anche dopo modifiche ed export.
+const timedCategory = id => id[14] === '7';
+export function newCategoryId(records) {
+  let millis = Date.now();
+  for (const { kind, id } of records) {
+    if (kind === 'category' && timedCategory(id)) {
+      millis = Math.max(millis, parseInt(id.slice(0, 13).replace('-', ''), 16) + 1);
+    }
+  }
+  if (millis >= 2 ** 48) throw new Error('Impossibile ordinare i valori. Controlla la data del dispositivo.');
+  const time = millis.toString(16).padStart(12, '0');
+  return time.slice(0, 8) + '-' + time.slice(8) + '-7' + crypto.randomUUID().slice(15);
+}
+export function compareCategory(a, b, byTitle) {
+  const first = defaultPosition.get(a.id) ?? Infinity;
+  const second = defaultPosition.get(b.id) ?? Infinity;
+  if (first !== second) return first - second;
+  if (timedCategory(a.id) && timedCategory(b.id)) return a.id.localeCompare(b.id);
+  if (timedCategory(a.id) !== timedCategory(b.id)) return timedCategory(a.id) ? 1 : -1;
+  return byTitle(a, b) || a.id.localeCompare(b.id);
 }
 
 export function serialize(state, exportedAt = new Date().toISOString()) {

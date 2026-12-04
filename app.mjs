@@ -1,6 +1,6 @@
 import {
-  actionInList, collect, dataOf, dimensions, displayDate, effectiveGoal, groupActions, hasConflict,
-  headsKey, lists, newAction, parseBackup, planningId, projectNext, recordKey, serialize, shiftDay,
+  actionInList, collect, compareCategory, dataOf, dimensions, displayDate, effectiveGoal, groupActions, hasConflict,
+  headsKey, lists, newAction, newCategoryId, parseBackup, planningId, projectNext, serialize, shiftDay,
   today, visionId, weekCount, weekRange,
 } from './modello.mjs';
 import { importArchive, load, openArchive, save } from './archivio.mjs';
@@ -15,7 +15,24 @@ const sections = [
   ['roles', 'Roles'], ['goals', 'Goals'], ['vision', 'Vision & Purpose'],
   ['settings', 'Impostazioni'], ['archive', 'Archivio JSON'],
 ];
-const sectionIcon = ['↓', '✓', '◷', '↗', '◇', '▤', '◎', '◉', '✧', '⚙', '⇄'];
+const mobileLabels = { inbox: 'Inbox', next: 'Azioni', tickler: 'Tickler', waiting: 'Attese', projects: 'Progetti' };
+const iconPaths = {
+  inbox: '<path d="M5 5h14l2 9v5H3v-5l2-9Z"/><path d="M3 14h5l2 2h4l2-2h5"/>',
+  next: '<circle cx="12" cy="12" r="8.5"/><path d="m8 12 2.5 2.5L16 9"/>',
+  tickler: '<rect x="4" y="6" width="16" height="14" rx="3"/><path d="M8 4v4m8-4v4M4 10h16m-12 5h3m3 0h2"/>',
+  waiting: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  someday: '<path d="M20 15.5v3a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-3m1-7h14m-12-4h10M4 12h16"/>',
+  projects: '<rect x="4" y="7" width="16" height="13" rx="2.5"/><path d="M8.5 7V5.5A1.5 1.5 0 0 1 10 4h4a1.5 1.5 0 0 1 1.5 1.5V7M4 12h16M10 12v2h4v-2"/>',
+  roles: '<circle cx="12" cy="8" r="3.2"/><path d="M5 19v-1a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v1"/>',
+  goals: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><path d="M12 12 20 4"/>',
+  vision: '<path d="M3 12s3.2-6 9-6 9 6 9 6-3.2 6-9 6-9-6-9-6Z"/><circle cx="12" cy="12" r="2.3"/>',
+  settings: '<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.3"/><circle cx="15" cy="17" r="2.3"/>',
+  archive: '<path d="m7 3-4 4 4 4M3 7h16m-2 6 4 4-4 4m4-4H5"/>',
+  filter: '<path d="M4 6h16M7 12h10m-7 6h4"/>',
+  add: '<path d="M12 5v14M5 12h14"/>',
+};
+const icon = key => '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" ' +
+  'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + iconPaths[key] + '</svg>';
 const goalFields = {
   why: 'Perché raggiungere questo obiettivo?',
   baseline: 'Qual è la situazione attuale?',
@@ -27,13 +44,6 @@ const labels = {
   action: 'Azione', project: 'Progetto', role: 'Ruolo', goal: 'Obiettivo',
   cycle: 'Ciclo', category: 'Valore', vision: 'Vision & Purpose', plan: 'Impegno settimanale',
 };
-const captions = {
-  inbox: 'Cattura al volo e chiarisci quando hai tempo.',
-  next: 'Scegli cosa fare in base a contesto, tempo ed energia.',
-  tickler: 'Ritrova le azioni nella settimana in cui vanno riviste.',
-  waiting: 'Segui ciò che aspetti da persone, team e fornitori.',
-  someday: 'Tieni a portata di mano le possibilità da rivalutare.',
-};
 const blank = {
   project: { title: '', outcome: '', role: '', goal: '', archived: false },
   role: { title: '', description: '', archived: false },
@@ -42,7 +52,7 @@ const blank = {
   category: { title: '', dimension: 'context', archived: false },
   vision: { purpose: '', vision: '' },
 };
-const ui = { section: 'inbox', detail: '', completed: false, archived: false, filters: {}, cycle: '', week: 0 };
+const ui = { section: 'inbox', detail: '', completed: false, archived: false, filters: {}, filtersExpanded: false, cycle: '', week: 0 };
 let db;
 let state;
 let model;
@@ -79,16 +89,28 @@ function notify(message, error = false) {
 }
 function report(error) { notify(error.message || String(error), true); }
 
+function renderNav(entries, inboxCount, compact = false) {
+  return entries.map(([key, title]) =>
+    '<button type="button" class="nav-item' + (ui.section === key ? ' current' : '') + '" data-command="navigate" data-id="' + key + '"' +
+    (ui.section === key ? ' aria-current="page"' : '') + ' aria-label="' + e(title) + '">' +
+    '<span class="nav-icon">' + icon(key) +
+    (compact && key === 'inbox' && inboxCount ? '<span class="nav-dot" aria-hidden="true"></span>' : '') + '</span>' +
+    '<span>' + e(compact ? mobileLabels[key] : title) + '</span>' +
+    (!compact && key === 'inbox' && inboxCount ? '<span class="nav-count" aria-hidden="true">' + inboxCount + '</span>' : '') + '</button>'
+  ).join('');
+}
+
 function render() {
   renderedToday = today();
-  model = Object.fromEntries(Object.keys(labels).map(kind => [kind, collect(state.records, kind).sort(byTitle)]));
-  $('#today').textContent = displayDate(renderedToday);
+  model = Object.fromEntries(Object.keys(labels).map(kind => [kind, collect(state.records, kind).sort(
+    kind === 'category' ? (a, b) => compareCategory(a, b, byTitle) : byTitle
+  )]));
+  document.body.dataset.section = ui.section;
   const inboxCount = model.action.filter(action => !action.completedOn && actionInList(action, 'inbox', renderedToday)).length;
-  $('#nav').innerHTML = sections.map(([key, title], index) =>
-    '<button type="button" class="nav-item' + (ui.section === key ? ' current' : '') + '" data-command="navigate" data-id="' + key + '"' +
-    (ui.section === key ? ' aria-current="page"' : '') + '><span class="nav-icon" aria-hidden="true">' + sectionIcon[index] +
-    '</span><span>' + title + '</span>' + (key === 'inbox' && inboxCount ? '<span class="nav-count">' + inboxCount + '</span>' : '') + '</button>'
-  ).join('');
+  $('#nav').innerHTML = renderNav(sections, inboxCount);
+  $('#mobile-nav').innerHTML = renderNav(sections.filter(([key]) => Object.hasOwn(mobileLabels, key)), inboxCount, true);
+  $('#more-nav').innerHTML = renderNav(sections.filter(([key]) => !Object.hasOwn(mobileLabels, key)), inboxCount);
+  $('#more').classList.toggle('has-current', !Object.hasOwn(mobileLabels, ui.section));
   const conflicts = state.records.filter(hasConflict);
   $('#banner').innerHTML = conflicts.length && ui.section !== 'archive'
     ? '<div class="notice">' + conflicts.length + ' ' + (conflicts.length === 1 ? 'conflitto da risolvere' : 'conflitti da risolvere') +
@@ -105,8 +127,10 @@ function render() {
 }
 
 function heading(title, description = '', controls = '', parent = '') {
+  const repeatsNavigation = !ui.detail && Object.hasOwn(mobileLabels, ui.section) &&
+    sections.some(([key, label]) => key === ui.section && title === label);
   return (parent ? cmd('back', '← ' + e(parent), '', 'back') : '') +
-    '<div class="heading"><div><h1 tabindex="-1">' + e(title) + '</h1>' +
+    '<div class="heading' + (repeatsNavigation ? ' compact-heading' : '') + '"><div class="heading-title"><h1 tabindex="-1">' + e(title) + '</h1>' +
     (description ? '<p>' + e(description) + '</p>' : '') + '</div>' +
     (controls ? '<div class="controls">' + controls + '</div>' : '') + '</div>';
 }
@@ -119,7 +143,7 @@ function selectOptions(records, current, placeholder) {
     (current && !records.some(item => item.id === current) ? option(current, 'Voce non disponibile', current) : '');
 }
 function filters() {
-  return '<div class="filters">' + Object.entries(dimensions).map(([key, label]) => {
+  return '<div id="action-filters" class="filters' + (ui.filtersExpanded ? ' expanded' : '') + '">' + Object.entries(dimensions).map(([key, label]) => {
     const current = ui.filters[key] || '';
     return '<label>' + label + '<select data-filter="' + key + '">' +
       selectOptions(categoryOptions(key, current, true), current, 'Qualsiasi') + '</select></label>';
@@ -127,15 +151,19 @@ function filters() {
 }
 function quickCapture() {
   return '<form id="quick" class="quick"><label class="visually-hidden" for="quick-title">Nuova azione</label>' +
-    '<input id="quick-title" name="title" placeholder="Cosa vuoi annotare?" required maxlength="180">' +
-    '<button class="primary">Aggiungi</button></form>';
+    '<input id="quick-title" name="title" placeholder="Nuova azione…" required maxlength="180">' +
+    '<button class="primary compact-icon" aria-label="Aggiungi in Inbox">' + icon('add') +
+    '<span class="button-label">Aggiungi</span></button></form>';
 }
 
 function row(action, { inProject = false, inTickler = false, inWaiting = false } = {}) {
   const { id } = action;
   const project = inProject ? '' : named('project', action.project);
   const goal = named('goal', effectiveGoal(action, items('project')));
-  const categories = [...action.contexts, action.time, action.energy].map(category => named('category', category)).filter(Boolean);
+  const selectedCategories = new Set([...action.contexts, action.time, action.energy]);
+  const categories = Object.keys(dimensions).flatMap(dimension =>
+    categoryOptions(dimension, '', true).filter(category => selectedCategories.has(category.id)).map(category => category.title)
+  );
   const source = inProject ? tag(lists[action.list], action.list === 'next' ? 'positive' : '') : '';
   const review = action.list === 'tickler' && action.ticklerOn <= renderedToday && !action.completedOn ? tag('Da rivedere', 'warning') : '';
   const dates = [
@@ -161,8 +189,14 @@ function renderList(list) {
   const filtered = openActions(items('action').filter(action => actionInList(action, list, renderedToday)))
     .filter(action => list !== 'next' || Object.entries(ui.filters).every(([key, value]) =>
       !value || (key === 'context' ? action.contexts.includes(value) : action[key] === value)));
-  const newButton = list === 'inbox' ? '' : cmd('edit', '+ Nuova azione', kindAttr('action') + ' data-list="' + list + '"', 'secondary');
-  const top = heading(lists[list], captions[list], newButton + toggle('completed', 'Mostra completate', ui.completed));
+  const newButton = list === 'inbox' ? '' : cmd('edit', icon('add') + '<span class="button-label">Nuova azione</span>',
+    kindAttr('action') + ' data-list="' + list + '" aria-label="Nuova azione"', 'secondary compact-icon');
+  const filterCount = Object.values(ui.filters).filter(Boolean).length;
+  const filterButton = list === 'next' ? cmd('filters', icon('filter') + (filterCount ? '<span>' + filterCount + '</span>' : ''),
+    'aria-controls="action-filters" aria-label="Filtri' + (filterCount ? ', attivi: ' + filterCount : '') + '" aria-expanded="' + ui.filtersExpanded + '"',
+    'secondary mobile-filter compact-icon') : '';
+  const showDone = toggle('completed', 'Completate', ui.completed);
+  const top = heading(lists[list], '', list === 'inbox' ? '' : filterButton + showDone + newButton);
   if (list === 'tickler' || list === 'waiting') {
     const groups = groupActions(filtered, list);
     return top + (groups.length ? groups.map(({ label, actions }) => {
@@ -173,7 +207,8 @@ function renderList(list) {
         actionRows(actions, { inTickler: list === 'tickler', inWaiting: list === 'waiting' }) + '</section>';
     }).join('') : empty(list === 'tickler' ? 'Nessuna azione programmata nel Tickler.' : 'Nessuna azione in attesa.'));
   }
-  return top + (list === 'inbox' ? quickCapture() : list === 'next' ? filters() : '') + actionRows(filtered);
+  return top + (list === 'inbox' ? '<div class="inbox-tools">' + quickCapture() + showDone + '</div>' :
+    list === 'next' ? filters() : '') + actionRows(filtered);
 }
 
 function cards(records, kind, describe) {
@@ -196,7 +231,7 @@ function subsection(title, html) {
 function renderProjects() {
   const project = items('project').find(item => item.id === ui.detail);
   if (!project) {
-    return heading('Projects', 'Raccogli le azioni per risultato e individua i progetti da sbloccare.',
+    return heading('Projects', '',
       cmd('edit', '+ Nuovo progetto', kindAttr('project'), 'primary') + toggle('archived', 'Mostra archiviati', ui.archived)) +
       cards(active(items('project')), 'project', item => {
         const count = projectNext(items('action'), item.id).length;
@@ -209,7 +244,7 @@ function renderProjects() {
     cmd('edit', '+ Aggiungi azione', kindAttr('action') + ' data-project="' + e(project.id) + '"', 'primary'), 'Projects') +
     (!project.archived && !next.length ? '<div class="notice">Questo progetto è senza next action.</div>' : '') +
     detailFields([['Risultato atteso', project.outcome], ['Ruolo', named('role', project.role)], ['Goal', named('goal', project.goal)]]) +
-    '<div class="group-title spaced"><h2>Azioni del progetto</h2>' + toggle('completed', 'Mostra completate', ui.completed) + '</div>' +
+    '<div class="group-title spaced"><h2>Azioni del progetto</h2>' + toggle('completed', 'Completate', ui.completed) + '</div>' +
     actionRows(openActions(actions).sort((a, b) => Number(b.list === 'next') - Number(a.list === 'next') || byTitle(a, b)), { inProject: true });
 }
 function related(records, section) {
@@ -220,7 +255,7 @@ function related(records, section) {
 function renderRoles() {
   const role = items('role').find(item => item.id === ui.detail);
   if (!role) {
-    return heading('Roles', 'Tieni insieme progetti e obiettivi per area di responsabilità.',
+    return heading('Roles', '',
       cmd('edit', '+ Nuovo ruolo', kindAttr('role'), 'primary') + toggle('archived', 'Mostra archiviati', ui.archived)) +
       cards(active(items('role')), 'role', item => ({ note: item.description }));
   }
@@ -242,11 +277,11 @@ function renderGoals() {
       editButton('goal', goal.id) + cmd('edit', '+ Aggiungi azione', kindAttr('action') + ' data-goal="' + e(goal.id) + '"', 'primary'), 'Goals') +
       detailFields([...Object.entries(goalFields).map(([key, label]) => [label, goal[key]]), ['Avanzamento del risultato', goal.progress]]) +
       subsection('Progetti collegati', related(items('project').filter(item => item.goal === goal.id), 'projects')) +
-      '<div class="group-title spaced"><h2>Azioni collegate</h2>' + toggle('completed', 'Mostra completate', ui.completed) + '</div>' +
+      '<div class="group-title spaced"><h2>Azioni collegate</h2>' + toggle('completed', 'Completate', ui.completed) + '</div>' +
       actionRows(openActions(items('action').filter(action => effectiveGoal(action, items('project')) === goal.id)));
   }
   const cycle = selectedCycle();
-  const top = heading('Goals', 'Collega il lavoro della settimana ai risultati del ciclo.',
+  const top = heading('Goals', '',
     cmd('edit', '+ Nuovo ciclo', kindAttr('cycle'), 'secondary') + (cycle
       ? cmd('edit', '+ Nuovo goal', kindAttr('goal') + ' data-cycle="' + e(cycle.id) + '"', 'primary') : ''));
   if (!cycle) return top + empty('Crea un ciclo per aggiungere il tuo primo goal. Usa un codice come A27.');
@@ -287,16 +322,16 @@ function renderPlan(cycle, goals) {
     (options.length ? '<form id="plan-form" class="toolbar" data-cycle="' + e(cycle.id) + '" data-week="' + selected + '">' +
       '<label>Azione da pianificare<select name="action" required>' + selectOptions(options, '', 'Scegli una next action') +
       '</select></label><button class="secondary">Aggiungi al piano</button></form>' :
-      '<p class="muted">Qui puoi pianificare le next actions aperte collegate ai goal attivi del ciclo.</p>') + '</section>';
+      (entries.length ? '' : '<p class="muted">Collega una next action a un goal attivo di questo ciclo per pianificarla.</p>')) + '</section>';
 }
 function renderVision() {
   const vision = items('vision')[0];
-  return heading('Vision & Purpose', 'Rileggi scopo e visione quando decidi quali risultati perseguire.',
+  return heading('Vision & Purpose', '',
     editButton('vision', visionId)) +
     detailFields([['Scopo', vision?.purpose], ['Visione', vision?.vision]]);
 }
 function renderSettings() {
-  return heading('Impostazioni', 'Personalizza i valori usati nelle azioni.') +
+  return heading('Impostazioni') +
     Object.entries(dimensions).map(([dimension, label]) => '<section class="group">' +
       '<div class="group-title"><h2>' + label + '</h2>' +
       cmd('edit', '+ Aggiungi valore', kindAttr('category') + ' data-dimension="' + dimension + '"', 'secondary') + '</div>' +
@@ -305,10 +340,8 @@ function renderSettings() {
       '</div></section>').join('');
 }
 function renderArchive(conflicts) {
-  return heading('Archivio JSON', 'Trasferisci le modifiche tra dispositivi o conserva una copia sul tuo NFS.') +
-    '<div class="archive-panel"><div><h2>Esportazione e importazione</h2>' +
-    '<p>Esporta una copia completa. Sul secondo dispositivo scegli <strong>Importa e unisci</strong> e seleziona il file.</p></div>' +
-    '<div class="controls">' + cmd('export', 'Esporta JSON', '', 'primary') + cmd('import', 'Importa e unisci', '', 'secondary') + '</div></div>' +
+  return heading('Archivio JSON') +
+    '<div class="archive-panel"><div class="controls">' + cmd('export', 'Esporta JSON', '', 'primary') + cmd('import', 'Importa e unisci', '', 'secondary') + '</div></div>' +
     (conflicts.length ? subsection('Conflitti da risolvere', '<ul class="actions">' + conflicts.map(record => {
       const first = record.versions.find(head => head.data)?.data;
       return '<li class="plan-row"><span>' + e(labels[record.kind] + (first?.title ? ' · ' + first.title : '')) +
@@ -338,7 +371,7 @@ const archivedField = record => '<label class="toggle"><input type="checkbox" na
   (record.archived ? ' checked' : '') + '>Archiviato</label>';
 
 function edit(kind, key, defaults = {}) {
-  const recordId = key || (kind === 'vision' ? visionId : crypto.randomUUID());
+  const recordId = key || (kind === 'vision' ? visionId : kind === 'category' ? newCategoryId(state.records) : crypto.randomUUID());
   const record = get(kind, recordId);
   if (record && hasConflict(record)) {
     conflict(kind, recordId);
@@ -485,6 +518,7 @@ async function handleEdit(form) {
 }
 
 function go(section, id = '') {
+  $('#more').open = false;
   ui.section = section;
   ui.detail = id;
   ui.completed = false;
@@ -512,6 +546,11 @@ async function runCommand(button) {
     case 'detail': go(ui.section, id); break;
     case 'related': go(button.dataset.section, id); break;
     case 'back': go(ui.section); break;
+    case 'filters':
+      ui.filtersExpanded = !ui.filtersExpanded;
+      render();
+      view.querySelector('[data-command="filters"]')?.focus();
+      break;
     case 'capture': go('inbox'); $('#quick-title')?.focus(); break;
     case 'edit': {
       const defaults = kind === 'action' ? { project, goal, list } : kind === 'goal' ? { cycle } : kind === 'category' ? { dimension } : {};
@@ -550,7 +589,16 @@ async function runCommand(button) {
     }
   }
 }
+document.addEventListener('keydown', event => {
+  const menu = $('#more');
+  if (event.key === 'Escape' && menu.open && !dialog.open) {
+    menu.open = false;
+    menu.querySelector('summary').focus();
+  }
+});
 document.addEventListener('click', event => {
+  const menu = $('#more');
+  if (menu.open && !menu.contains(event.target)) menu.open = false;
   const button = event.target.closest('button[data-command]');
   if (!button) return;
   button.disabled = true;
@@ -628,17 +676,20 @@ $('#import-file').addEventListener('change', async event => {
 });
 
 async function offline() {
-  const status = $('#offline');
+  const showStatus = text => {
+    $('#offline').textContent = text;
+    $('#offline-mobile').textContent = text;
+  };
   if (!('serviceWorker' in navigator)) {
-    status.textContent = 'Per l’uso offline apri da HTTPS o localhost.';
+    showStatus('Per l’uso offline apri da HTTPS o localhost.');
     return;
   }
   try {
     await navigator.serviceWorker.register('./sw.js');
     await navigator.serviceWorker.ready;
-    status.textContent = 'Disponibile offline';
+    showStatus('Disponibile offline');
   } catch {
-    status.textContent = 'Preparazione offline non riuscita.';
+    showStatus('Preparazione offline non riuscita.');
   }
 }
 

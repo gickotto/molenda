@@ -1,14 +1,14 @@
-# Gestione personale
+# Gestione personale 1.1
 
 Una PWA per GTD e pianificazione in cicli di 12 settimane. Il pacchetto contiene i file pronti da pubblicare. GitHub Pages serve l’app via HTTPS. Azioni, progetti, ruoli e goal sono salvati in IndexedDB nel browser di ciascun dispositivo. Il trasferimento dei dati avviene importando ed esportando un file JSON.
 
 ## Pubblicazione su GitHub Pages
 
-1. Estrai `GestionePersonale_PWA.zip`. Entra nella cartella `gestione-personale`, dove trovi `index.html`.
+1. Estrai `GestionePersonale_PWA_1.1.zip`. Entra nella cartella `gestione-personale`, dove trovi `index.html`.
 2. Su GitHub crea un repository pubblico, per esempio `gestione-personale`. Dalla scheda **Code** scegli **Add file → Upload files**. Carica i file **dentro** la cartella estratta, così `index.html` sarà alla radice del repository. Carica anche `.nojekyll`; se il file nascosto non compare nel selettore, puoi crearlo in GitHub tramite **Add file → Create new file**.
 3. Conferma il commit sul branch `main`. Apri **Settings → Pages**. Sotto **Build and deployment**, seleziona **Deploy from a branch**, scegli `main` e `/(root)`, quindi **Save**.
 4. Attendi che GitHub mostri l’indirizzo pubblicato in **Settings → Pages**. Con il nome di esempio sarà `https://TUO-UTENTE.github.io/gestione-personale/`. Usa l’indirizzo HTTPS.
-5. Apri quell’indirizzo sul laptop e sul telefono. Attendi lo stato **Disponibile offline** su ogni browser. Se il menu del browser offre **Installa app** o **Aggiungi alla schermata Home**, puoi usarlo per avviare l’app dalla relativa icona. Prova a riaprirla dopo aver disattivato la connessione.
+5. Apri quell’indirizzo sul laptop e sul telefono. Attendi lo stato **Disponibile offline** su ogni browser. Su smartphone lo trovi nel menu **Altro**. Se il menu del browser offre **Installa app** o **Aggiungi alla schermata Home**, puoi usarlo per avviare l’app dalla relativa icona. Prova a riaprirla dopo aver disattivato la connessione.
 
 La pubblicazione standard su GitHub Pages è accessibile pubblicamente. Carica i file dell’app e il JSON di esempio fornito nel pacchetto. Conserva gli export con i tuoi dati fuori dal repository.
 
@@ -20,7 +20,7 @@ La pubblicazione standard su GitHub Pages è accessibile pubblicamente. Carica i
 - **Projects.** Crea un progetto e aggiungi azioni dal dettaglio oppure collegale modificando un’azione esistente. **Rendi next action** la rende visibile anche in **Next Actions**. I progetti attivi privi di azioni aperte in **Next Actions** vengono evidenziati.
 - **Tickler.** Imposta la data di ripresa. Le azioni sono raggruppate per settimana, da lunedì a domenica. Quando arriva la data, la voce è disponibile anche in Inbox finché la chiarisci, la riprogrammi o la completi.
 - **Waiting For.** Indica la persona, il team o il fornitore da cui aspetti qualcosa. Le voci con lo stesso nome, a prescindere da maiuscole e spazi ripetuti, sono raccolte sotto la stessa entità. Puoi registrare una data di sollecito.
-- **Next Actions e completamento.** Filtra per contesto, tempo ed energia. Usa il cerchio accanto alla voce per completarla e **Mostra completate** per rivederla o riaprirla.
+- **Next Actions e completamento.** Filtra per contesto, tempo ed energia. Su smartphone, tocca l’icona **Filtri** nella scheda **Azioni**. Usa il cerchio accanto alla voce per completarla e **Completate** per rivederla o riaprirla.
 - **Goals.** Crea un ciclo con un codice come `A27`, poi compila i cinque campi del goal. Se scegli una data di inizio, l’app propone una durata di 12 settimane, modificabile. Per un ciclo `E` puoi indicare un periodo di durata diversa. Dal piano settimanale aggiungi le next actions collegate ai goal attivi del ciclo. Il punteggio conta le azioni pianificate con una data di completamento nella settimana selezionata. Ogni azione eredita il goal del progetto se il collegamento diretto è vuoto.
 - **Roles, Vision & Purpose e Impostazioni.** Collega progetti e goal ai ruoli, annota visione e scopo e personalizza i valori di Contesto, Tempo ed Energia.
 
@@ -40,7 +40,7 @@ Il JSON è leggibile e non è cifrato. IndexedDB è legato al profilo del browse
 
 Per provarla senza GitHub su Linux, dalla cartella estratta avvia `python3 -m http.server 8000 --bind 127.0.0.1` e apri [http://localhost:8000/](http://localhost:8000/).
 
-Per aggiornare il sito mantieni lo stesso indirizzo, sostituisci i file modificati e incrementa il numero della cache in `sw.js` quando cambia uno dei file offline. Dopo il nuovo deploy, apri l’app con connessione e chiudi le vecchie schede per permettere al nuovo service worker di attivarsi.
+Per passare dalla prima versione alla 1.1, mantieni lo stesso indirizzo GitHub Pages e sostituisci i file alla radice del repository con quelli della cartella estratta. La 1.1 include già una cache aggiornata. Dopo il deploy, apri l’app con connessione, chiudi tutte le schede e le finestre dell’app, poi riaprila. I dati sono nello stesso archivio locale e i JSON già esportati restano importabili.
 
 ## Formato JSON
 

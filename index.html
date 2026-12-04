@@ -2,8 +2,8 @@
 <html lang="it">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#153a32">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f5f7fb">
   <meta name="description" content="Gestisci azioni, progetti e obiettivi in cicli di 12 settimane.">
   <title>Gestione personale</title>
   <link rel="icon" href="./icona-192.png">
@@ -16,16 +16,31 @@
   <a class="skip" href="#main">Vai al contenuto</a>
   <div class="shell">
     <aside class="sidebar">
-      <div class="brand"><img src="./icona-192.png" width="38" height="38" alt=""><span>Gestione <br>personale</span></div>
+      <div class="brand"><img src="./icona-192.png" width="32" height="32" alt="">Gestione personale</div>
       <nav id="nav" aria-label="Sezioni"></nav>
-      <p class="offline" role="status" id="offline">Verifica disponibilità offline…</p>
+      <div class="sidebar-foot">
+        <button class="secondary global-capture" data-command="capture"><span aria-hidden="true">+</span> Cattura</button>
+        <p class="offline" role="status" id="offline">Verifica disponibilità offline…</p>
+      </div>
     </aside>
     <main id="main">
-      <header class="topbar"><span id="today"></span><button class="primary" data-command="capture">+ Cattura</button></header>
       <div id="banner"></div>
-      <section id="view" aria-live="polite"><p class="empty">Apertura archivio…</p></section>
+      <section id="view"><p class="empty">Apertura archivio…</p></section>
     </main>
   </div>
+  <div class="mobile-navigation">
+    <nav id="mobile-nav" aria-label="Sezioni principali"></nav>
+    <details id="more" class="more-menu">
+      <summary><svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg><span>Altro</span></summary>
+      <div class="more-panel">
+        <nav id="more-nav" aria-label="Altre sezioni"></nav>
+        <p class="offline" role="status" id="offline-mobile">Verifica disponibilità offline…</p>
+      </div>
+    </details>
+  </div>
+  <button class="mobile-capture global-capture" type="button" data-command="capture" aria-label="Cattura in Inbox">
+    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+  </button>
   <div id="feedback" role="status" aria-live="polite"></div>
   <dialog id="dialog" aria-labelledby="dialog-title">
     <div id="dialog-content"></div>
