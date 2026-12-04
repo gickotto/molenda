@@ -1,0 +1,663 @@
+import {
+  actionInList, collect, dataOf, dimensions, displayDate, effectiveGoal, groupActions, hasConflict,
+  headsKey, lists, newAction, parseBackup, planningId, projectNext, recordKey, serialize, shiftDay,
+  today, visionId, weekCount, weekRange,
+} from './modello.mjs';
+import { importArchive, load, openArchive, save } from './archivio.mjs';
+
+const $ = selector => document.querySelector(selector);
+const view = $('#view');
+const dialog = $('#dialog');
+const collator = new Intl.Collator('it-IT', { numeric: true, sensitivity: 'base' });
+const sections = [
+  ['inbox', 'Inbox'], ['next', 'Next Actions'], ['tickler', 'Tickler'],
+  ['waiting', 'Waiting For'], ['someday', 'Someday'], ['projects', 'Projects'],
+  ['roles', 'Roles'], ['goals', 'Goals'], ['vision', 'Vision & Purpose'],
+  ['settings', 'Impostazioni'], ['archive', 'Archivio JSON'],
+];
+const sectionIcon = ['↓', '✓', '◷', '↗', '◇', '▤', '◎', '◉', '✧', '⚙', '⇄'];
+const goalFields = {
+  why: 'Perché raggiungere questo obiettivo?',
+  baseline: 'Qual è la situazione attuale?',
+  outcome: 'Quale situazione concreta voglio raggiungere in questo ciclo?',
+  measure: 'Come saprò oggettivamente di aver raggiunto l’obiettivo?',
+  tactics: 'Quali azioni sotto il mio controllo hanno più probabilità di produrre il risultato?',
+};
+const labels = {
+  action: 'Azione', project: 'Progetto', role: 'Ruolo', goal: 'Obiettivo',
+  cycle: 'Ciclo', category: 'Valore', vision: 'Vision & Purpose', plan: 'Impegno settimanale',
+};
+const captions = {
+  inbox: 'Cattura al volo e chiarisci quando hai tempo.',
+  next: 'Scegli cosa fare in base a contesto, tempo ed energia.',
+  tickler: 'Ritrova le azioni nella settimana in cui vanno riviste.',
+  waiting: 'Segui ciò che aspetti da persone, team e fornitori.',
+  someday: 'Tieni a portata di mano le possibilità da rivalutare.',
+};
+const blank = {
+  project: { title: '', outcome: '', role: '', goal: '', archived: false },
+  role: { title: '', description: '', archived: false },
+  goal: { title: '', cycle: '', role: '', why: '', baseline: '', outcome: '', measure: '', tactics: '', progress: '', archived: false },
+  cycle: { title: '', start: '', end: '' },
+  category: { title: '', dimension: 'context', archived: false },
+  vision: { purpose: '', vision: '' },
+};
+const ui = { section: 'inbox', detail: '', completed: false, archived: false, filters: {}, cycle: '', week: 0 };
+let db;
+let state;
+let model;
+let formSession;
+let feedbackTimer;
+let renderedToday;
+const channel = 'BroadcastChannel' in window ? new BroadcastChannel('gestione-personale:' + new URL('.', location.href).pathname) : null;
+
+function escape(value) {
+  return String(value ?? '').replace(/[&<>"']/gu, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+}
+const e = escape;
+const byTitle = (a, b) => collator.compare(a.title ?? '', b.title ?? '');
+const get = (kind, id) => state.records.find(record => record.kind === kind && record.id === id);
+const items = kind => model[kind] ?? [];
+const named = (kind, id) => items(kind).find(item => item.id === id)?.title;
+const openActions = actions => actions.filter(action => ui.completed || !action.completedOn);
+const active = records => records.filter(item => ui.archived || !item.archived);
+const cmd = (name, label, attrs = '', style = '') => '<button type="button" class="' + style + '" data-command="' + name + '" ' + attrs + '>' + label + '</button>';
+const idAttr = id => 'data-id="' + e(id) + '"';
+const kindAttr = kind => 'data-kind="' + kind + '"';
+const editButton = (kind, id, label = 'Modifica') => cmd('edit', label, kindAttr(kind) + ' ' + idAttr(id), 'quiet');
+const empty = text => '<p class="empty">' + e(text) + '</p>';
+const tag = (text, style = '') => '<span class="tag ' + style + '">' + e(text) + '</span>';
+const paragraph = text => '<p class="note">' + e(text || '—') + '</p>';
+const option = (value, label, selected) => '<option value="' + e(value) + '"' + (value === selected ? ' selected' : '') + '>' + e(label) + '</option>';
+
+function notify(message, error = false) {
+  const box = $('#feedback');
+  clearTimeout(feedbackTimer);
+  box.textContent = message;
+  box.className = 'visible' + (error ? ' error' : '');
+  feedbackTimer = setTimeout(() => { box.className = ''; }, error ? 8500 : 3500);
+}
+function report(error) { notify(error.message || String(error), true); }
+
+function render() {
+  renderedToday = today();
+  model = Object.fromEntries(Object.keys(labels).map(kind => [kind, collect(state.records, kind).sort(byTitle)]));
+  $('#today').textContent = displayDate(renderedToday);
+  const inboxCount = model.action.filter(action => !action.completedOn && actionInList(action, 'inbox', renderedToday)).length;
+  $('#nav').innerHTML = sections.map(([key, title], index) =>
+    '<button type="button" class="nav-item' + (ui.section === key ? ' current' : '') + '" data-command="navigate" data-id="' + key + '"' +
+    (ui.section === key ? ' aria-current="page"' : '') + '><span class="nav-icon" aria-hidden="true">' + sectionIcon[index] +
+    '</span><span>' + title + '</span>' + (key === 'inbox' && inboxCount ? '<span class="nav-count">' + inboxCount + '</span>' : '') + '</button>'
+  ).join('');
+  const conflicts = state.records.filter(hasConflict);
+  $('#banner').innerHTML = conflicts.length && ui.section !== 'archive'
+    ? '<div class="notice">' + conflicts.length + ' ' + (conflicts.length === 1 ? 'conflitto da risolvere' : 'conflitti da risolvere') +
+      cmd('navigate', 'Apri archivio JSON', idAttr('archive'), 'quiet') + '</div>' : '';
+  let html;
+  if (Object.hasOwn(lists, ui.section)) html = renderList(ui.section);
+  else if (ui.section === 'projects') html = renderProjects();
+  else if (ui.section === 'roles') html = renderRoles();
+  else if (ui.section === 'goals') html = renderGoals();
+  else if (ui.section === 'vision') html = renderVision();
+  else if (ui.section === 'settings') html = renderSettings();
+  else html = renderArchive(conflicts);
+  view.innerHTML = html;
+}
+
+function heading(title, description = '', controls = '', parent = '') {
+  return (parent ? cmd('back', '← ' + e(parent), '', 'back') : '') +
+    '<div class="heading"><div><h1 tabindex="-1">' + e(title) + '</h1>' +
+    (description ? '<p>' + e(description) + '</p>' : '') + '</div>' +
+    (controls ? '<div class="controls">' + controls + '</div>' : '') + '</div>';
+}
+const toggle = (id, label, checked) => '<label class="toggle"><input id="' + id + '" type="checkbox"' + (checked ? ' checked' : '') + '>' + label + '</label>';
+function categoryOptions(dimension, current, includeArchived = false) {
+  return items('category').filter(item => item.dimension === dimension && (includeArchived || !item.archived || item.id === current));
+}
+function selectOptions(records, current, placeholder) {
+  return option('', placeholder, current) + records.map(item => option(item.id, item.title + (item.archived ? ' (archiviato)' : ''), current)).join('') +
+    (current && !records.some(item => item.id === current) ? option(current, 'Voce non disponibile', current) : '');
+}
+function filters() {
+  return '<div class="filters">' + Object.entries(dimensions).map(([key, label]) => {
+    const current = ui.filters[key] || '';
+    return '<label>' + label + '<select data-filter="' + key + '">' +
+      selectOptions(categoryOptions(key, current, true), current, 'Qualsiasi') + '</select></label>';
+  }).join('') + '</div>';
+}
+function quickCapture() {
+  return '<form id="quick" class="quick"><label class="visually-hidden" for="quick-title">Nuova azione</label>' +
+    '<input id="quick-title" name="title" placeholder="Cosa vuoi annotare?" required maxlength="180">' +
+    '<button class="primary">Aggiungi</button></form>';
+}
+
+function row(action, { inProject = false, inTickler = false, inWaiting = false } = {}) {
+  const { id } = action;
+  const project = inProject ? '' : named('project', action.project);
+  const goal = named('goal', effectiveGoal(action, items('project')));
+  const categories = [...action.contexts, action.time, action.energy].map(category => named('category', category)).filter(Boolean);
+  const source = inProject ? tag(lists[action.list], action.list === 'next' ? 'positive' : '') : '';
+  const review = action.list === 'tickler' && action.ticklerOn <= renderedToday && !action.completedOn ? tag('Da rivedere', 'warning') : '';
+  const dates = [
+    inTickler ? 'Ripresa ' + displayDate(action.ticklerOn) : '',
+    inWaiting && action.followUpOn ? 'Sollecito ' + displayDate(action.followUpOn) : '',
+    action.completedOn ? 'Completata ' + displayDate(action.completedOn) : '',
+  ].filter(Boolean);
+  return '<li class="action ' + (action.completedOn ? 'done' : '') + '">' +
+    cmd('complete', action.completedOn ? '✓' : '<span aria-hidden="true"></span>', idAttr(id) +
+      ' title="' + (action.completedOn ? 'Riapri azione' : 'Completa azione') + '" aria-label="' +
+      e((action.completedOn ? 'Riapri ' : 'Completa ') + action.title) + '"', 'check') +
+    '<div class="action-body">' + cmd('edit', e(action.title), kindAttr('action') + ' ' + idAttr(id), 'action-title') +
+    '<div class="row-tags">' + source + review + [...categories, project, goal].filter(Boolean).map(text => tag(text)).join('') + '</div>' +
+    (dates.length ? '<div class="row-date">' + dates.map(e).join(' · ') + '</div>' : '') + '</div>' +
+    (inProject && !action.completedOn && action.list !== 'next'
+      ? cmd('promote', 'Rendi next action', idAttr(id), 'quiet promote') : '') + '</li>';
+}
+function actionRows(actions, options) {
+  return actions.length ? '<ul class="actions">' + actions.map(action => row(action, options)).join('') + '</ul>' : empty('Nessuna azione da mostrare.');
+}
+
+function renderList(list) {
+  const filtered = openActions(items('action').filter(action => actionInList(action, list, renderedToday)))
+    .filter(action => list !== 'next' || Object.entries(ui.filters).every(([key, value]) =>
+      !value || (key === 'context' ? action.contexts.includes(value) : action[key] === value)));
+  const newButton = list === 'inbox' ? '' : cmd('edit', '+ Nuova azione', kindAttr('action') + ' data-list="' + list + '"', 'secondary');
+  const top = heading(lists[list], captions[list], newButton + toggle('completed', 'Mostra completate', ui.completed));
+  if (list === 'tickler' || list === 'waiting') {
+    const groups = groupActions(filtered, list);
+    return top + (groups.length ? groups.map(({ label, actions }) => {
+      const title = list === 'tickler' ? displayDate(label) + ' – ' + displayDate(shiftDay(label, 6)) : label;
+      const dateField = list === 'tickler' ? 'ticklerOn' : 'followUpOn';
+      actions.sort((a, b) => (a[dateField] || '9999').localeCompare(b[dateField] || '9999') || byTitle(a, b));
+      return '<section class="group"><div class="group-title"><h2>' + e(title) + '</h2>' + tag(actions.length) + '</div>' +
+        actionRows(actions, { inTickler: list === 'tickler', inWaiting: list === 'waiting' }) + '</section>';
+    }).join('') : empty(list === 'tickler' ? 'Nessuna azione programmata nel Tickler.' : 'Nessuna azione in attesa.'));
+  }
+  return top + (list === 'inbox' ? quickCapture() : list === 'next' ? filters() : '') + actionRows(filtered);
+}
+
+function cards(records, kind, describe) {
+  if (!records.length) return empty('Nessuna voce da mostrare.');
+  return '<div class="cards">' + records.map(item => {
+    const { note, badge = '' } = describe(item);
+    return '<article class="card"><div class="card-top">' +
+      cmd('detail', e(item.title), idAttr(item.id), 'card-title') + badge +
+      '</div>' + (note ? paragraph(note) : '') +
+      (item.archived ? '<div class="row-tags">' + tag('Archiviato') + '</div>' : '') + '</article>';
+  }).join('') + '</div>';
+}
+function detailFields(fields) {
+  return '<dl class="detail-grid">' + fields.map(([label, value]) =>
+    '<div><dt>' + e(label) + '</dt><dd>' + paragraph(value) + '</dd></div>').join('') + '</dl>';
+}
+function subsection(title, html) {
+  return '<section class="subsection"><h2>' + e(title) + '</h2>' + html + '</section>';
+}
+function renderProjects() {
+  const project = items('project').find(item => item.id === ui.detail);
+  if (!project) {
+    return heading('Projects', 'Raccogli le azioni per risultato e individua i progetti da sbloccare.',
+      cmd('edit', '+ Nuovo progetto', kindAttr('project'), 'primary') + toggle('archived', 'Mostra archiviati', ui.archived)) +
+      cards(active(items('project')), 'project', item => {
+        const count = projectNext(items('action'), item.id).length;
+        return { note: item.outcome, badge: item.archived ? '' : count ? tag(count + (count === 1 ? ' next action' : ' next actions'), 'positive') : tag('Senza next action', 'warning') };
+      });
+  }
+  const actions = items('action').filter(action => action.project === project.id);
+  const next = projectNext(actions, project.id);
+  return heading(project.title, project.archived ? 'Progetto archiviato' : '', editButton('project', project.id) +
+    cmd('edit', '+ Aggiungi azione', kindAttr('action') + ' data-project="' + e(project.id) + '"', 'primary'), 'Projects') +
+    (!project.archived && !next.length ? '<div class="notice">Questo progetto è senza next action.</div>' : '') +
+    detailFields([['Risultato atteso', project.outcome], ['Ruolo', named('role', project.role)], ['Goal', named('goal', project.goal)]]) +
+    '<div class="group-title spaced"><h2>Azioni del progetto</h2>' + toggle('completed', 'Mostra completate', ui.completed) + '</div>' +
+    actionRows(openActions(actions).sort((a, b) => Number(b.list === 'next') - Number(a.list === 'next') || byTitle(a, b)), { inProject: true });
+}
+function related(records, section) {
+  return records.length ? '<ul class="related">' + records.map(item =>
+    '<li>' + cmd('related', e(item.title), 'data-section="' + section + '" ' + idAttr(item.id), 'quiet') + '</li>').join('') + '</ul>' :
+    empty('Nessun collegamento.');
+}
+function renderRoles() {
+  const role = items('role').find(item => item.id === ui.detail);
+  if (!role) {
+    return heading('Roles', 'Tieni insieme progetti e obiettivi per area di responsabilità.',
+      cmd('edit', '+ Nuovo ruolo', kindAttr('role'), 'primary') + toggle('archived', 'Mostra archiviati', ui.archived)) +
+      cards(active(items('role')), 'role', item => ({ note: item.description }));
+  }
+  return heading(role.title, role.archived ? 'Ruolo archiviato' : '', editButton('role', role.id), 'Roles') +
+    detailFields([['Responsabilità', role.description]]) +
+    subsection('Progetti', related(items('project').filter(item => item.role === role.id), 'projects')) +
+    subsection('Goal', related(items('goal').filter(item => item.role === role.id), 'goals'));
+}
+function selectedCycle() {
+  const cycles = items('cycle');
+  return cycles.find(item => item.id === ui.cycle) ??
+    cycles.find(item => item.start <= renderedToday && renderedToday <= item.end) ??
+    [...cycles].sort((a, b) => b.start.localeCompare(a.start))[0];
+}
+function renderGoals() {
+  const goal = items('goal').find(item => item.id === ui.detail);
+  if (goal) {
+    return heading(goal.title, [named('cycle', goal.cycle), named('role', goal.role), goal.archived ? 'Archiviato' : ''].filter(Boolean).join(' · '),
+      editButton('goal', goal.id) + cmd('edit', '+ Aggiungi azione', kindAttr('action') + ' data-goal="' + e(goal.id) + '"', 'primary'), 'Goals') +
+      detailFields([...Object.entries(goalFields).map(([key, label]) => [label, goal[key]]), ['Avanzamento del risultato', goal.progress]]) +
+      subsection('Progetti collegati', related(items('project').filter(item => item.goal === goal.id), 'projects')) +
+      '<div class="group-title spaced"><h2>Azioni collegate</h2>' + toggle('completed', 'Mostra completate', ui.completed) + '</div>' +
+      actionRows(openActions(items('action').filter(action => effectiveGoal(action, items('project')) === goal.id)));
+  }
+  const cycle = selectedCycle();
+  const top = heading('Goals', 'Collega il lavoro della settimana ai risultati del ciclo.',
+    cmd('edit', '+ Nuovo ciclo', kindAttr('cycle'), 'secondary') + (cycle
+      ? cmd('edit', '+ Nuovo goal', kindAttr('goal') + ' data-cycle="' + e(cycle.id) + '"', 'primary') : ''));
+  if (!cycle) return top + empty('Crea un ciclo per aggiungere il tuo primo goal. Usa un codice come A27.');
+  const selection = '<div class="toolbar"><label>Ciclo<select id="cycle-select">' + [...items('cycle')].sort((a, b) => b.start.localeCompare(a.start))
+    .map(item => option(item.id, item.title + ' · ' + displayDate(item.start) + ' – ' + displayDate(item.end), cycle.id)).join('') +
+    '</select></label>' + editButton('cycle', cycle.id, 'Modifica ciclo') + toggle('archived', 'Mostra archiviati', ui.archived) + '</div>';
+  const allGoals = items('goal').filter(item => item.cycle === cycle.id);
+  return top + selection + cards(active(allGoals), 'goal', item => ({ note: item.outcome, badge: named('role', item.role) ? tag(named('role', item.role)) : '' })) +
+    renderPlan(cycle, allGoals);
+}
+function renderPlan(cycle, goals) {
+  const weeks = weekCount(cycle);
+  const current = Math.floor((Date.parse(renderedToday) - Date.parse(cycle.start)) / (86400000 * 7)) + 1;
+  const selected = Math.min(weeks, Math.max(1, ui.week || current));
+  const { start, end } = weekRange(cycle, selected);
+  const actions = items('action');
+  const entries = items('plan').filter(item => item.cycle === cycle.id && item.week === selected);
+  const options = actions.filter(action => !action.completedOn && action.list === 'next' &&
+    goals.some(goal => !goal.archived && goal.id === effectiveGoal(action, items('project'))) && !entries.some(entry => entry.action === action.id));
+  const done = entries.filter(entry => {
+    const action = actions.find(item => item.id === entry.action);
+    return action?.completedOn >= start && action.completedOn <= end;
+  }).length;
+  const score = entries.length ? Math.round(done / entries.length * 100) : 0;
+  return '<section class="plan"><div class="group-title"><h2>Piano settimanale</h2>' +
+    tag(done + ' / ' + entries.length + ' completate in settimana' + (entries.length ? ' · ' + score + '%' : ''), 'positive') + '</div>' +
+    (entries.length ? '<progress aria-label="Esecuzione settimanale" max="' + entries.length + '" value="' + done + '"></progress>' : '') +
+    '<div class="toolbar"><label>Settimana' + (weeks <= 53 ? '<select id="week-select">' +
+    Array.from({ length: weeks }, (_, index) => option(index + 1, 'Settimana ' + (index + 1), selected)).join('') +
+    '</select>' : '<input type="number" id="week-select" min="1" max="' + weeks + '" value="' + selected + '">') +
+    '</label><span class="muted">' + e(displayDate(start) + ' – ' + displayDate(end)) + '</span></div>' +
+    (entries.length ? '<ul class="actions">' + entries.map(entry => {
+      const action = actions.find(item => item.id === entry.action);
+      return '<li class="plan-row">' + (action ? cmd('edit', e(action.title), kindAttr('action') + ' ' + idAttr(action.id), 'action-title') : '<span>Azione non disponibile</span>') +
+        (action?.completedOn ? tag('Completata ' + displayDate(action.completedOn), 'positive') : '') +
+        cmd('unplan', 'Rimuovi dal piano', idAttr(entry.id), 'quiet') + '</li>';
+    }).join('') + '</ul>' : empty('Nessuna azione pianificata per questa settimana.')) +
+    (options.length ? '<form id="plan-form" class="toolbar" data-cycle="' + e(cycle.id) + '" data-week="' + selected + '">' +
+      '<label>Azione da pianificare<select name="action" required>' + selectOptions(options, '', 'Scegli una next action') +
+      '</select></label><button class="secondary">Aggiungi al piano</button></form>' :
+      '<p class="muted">Qui puoi pianificare le next actions aperte collegate ai goal attivi del ciclo.</p>') + '</section>';
+}
+function renderVision() {
+  const vision = items('vision')[0];
+  return heading('Vision & Purpose', 'Rileggi scopo e visione quando decidi quali risultati perseguire.',
+    editButton('vision', visionId)) +
+    detailFields([['Scopo', vision?.purpose], ['Visione', vision?.vision]]);
+}
+function renderSettings() {
+  return heading('Impostazioni', 'Personalizza i valori usati nelle azioni.') +
+    Object.entries(dimensions).map(([dimension, label]) => '<section class="group">' +
+      '<div class="group-title"><h2>' + label + '</h2>' +
+      cmd('edit', '+ Aggiungi valore', kindAttr('category') + ' data-dimension="' + dimension + '"', 'secondary') + '</div>' +
+      '<div class="value-list">' + items('category').filter(item => item.dimension === dimension).map(item =>
+        editButton('category', item.id, e(item.title) + (item.archived ? ' (archiviato)' : ''))).join('') +
+      '</div></section>').join('');
+}
+function renderArchive(conflicts) {
+  return heading('Archivio JSON', 'Trasferisci le modifiche tra dispositivi o conserva una copia sul tuo NFS.') +
+    '<div class="archive-panel"><div><h2>Esportazione e importazione</h2>' +
+    '<p>Esporta una copia completa. Sul secondo dispositivo scegli <strong>Importa e unisci</strong> e seleziona il file.</p></div>' +
+    '<div class="controls">' + cmd('export', 'Esporta JSON', '', 'primary') + cmd('import', 'Importa e unisci', '', 'secondary') + '</div></div>' +
+    (conflicts.length ? subsection('Conflitti da risolvere', '<ul class="actions">' + conflicts.map(record => {
+      const first = record.versions.find(head => head.data)?.data;
+      return '<li class="plan-row"><span>' + e(labels[record.kind] + (first?.title ? ' · ' + first.title : '')) +
+        '</span>' + cmd('conflict', 'Confronta versioni', kindAttr(record.kind) + ' ' + idAttr(record.id), 'secondary') + '</li>';
+    }).join('') + '</ul>') : '');
+}
+
+function field(name, label, value, { type = 'text', required = false, extra = '' } = {}) {
+  const max = type === 'text' ? ' maxlength="180"' : '';
+  return '<label>' + e(label) + '<input name="' + name + '" type="' + type + '" value="' + e(value) + '"' +
+    max + (required ? ' required' : '') + ' ' + extra + '></label>';
+}
+function note(name, label, value) {
+  return '<label>' + e(label) + '<textarea name="' + name + '" maxlength="12000" rows="3">' + e(value) + '</textarea></label>';
+}
+function picker(name, label, options, required = false) {
+  return '<label>' + e(label) + '<select name="' + name + '"' + (required ? ' required' : '') + '>' + options + '</select></label>';
+}
+function reference(name, label, kind, value, placeholder = 'Nessuno', required = false) {
+  let records = items(kind).filter(item => !item.archived || item.id === value);
+  if (kind === 'goal') records = records.map(item => ({
+    ...item, title: [item.title, named('cycle', item.cycle)].filter(Boolean).join(' · '),
+  }));
+  return picker(name, label, selectOptions(records, value, placeholder), required);
+}
+const archivedField = record => '<label class="toggle"><input type="checkbox" name="archived"' +
+  (record.archived ? ' checked' : '') + '>Archiviato</label>';
+
+function edit(kind, key, defaults = {}) {
+  const recordId = key || (kind === 'vision' ? visionId : crypto.randomUUID());
+  const record = get(kind, recordId);
+  if (record && hasConflict(record)) {
+    conflict(kind, recordId);
+    return;
+  }
+  const existing = dataOf(record);
+  const data = existing || { ...(kind === 'action' ? newAction() : blank[kind]), ...defaults };
+  let fields;
+  if (kind === 'action') {
+    const entities = [...new Set(items('action').map(action => action.entity).filter(Boolean))].sort(collator.compare);
+    const contexts = items('category').filter(item => item.dimension === 'context' && (!item.archived || data.contexts.includes(item.id)));
+    fields = field('title', 'Azione', data.title, { required: true }) + note('notes', 'Note', data.notes) +
+      '<div class="form-grid">' + picker('list', 'Lista', Object.entries(lists).map(([list, label]) => option(list, label, data.list)).join('')) +
+      reference('project', 'Progetto', 'project', data.project) + reference('goal', 'Goal diretto', 'goal', data.goal, 'Eredita dal progetto, se collegato') + '</div>' +
+      '<div data-list-fields="tickler">' + field('ticklerOn', 'Data di ripresa', data.ticklerOn, { type: 'date' }) + '</div>' +
+      '<div data-list-fields="waiting" class="form-grid">' +
+      field('entity', 'Persona, team o fornitore', data.entity, { extra: 'list="entities"' }) +
+      '<datalist id="entities">' + entities.map(name => option(name, name)).join('') + '</datalist>' +
+      field('followUpOn', 'Data di sollecito', data.followUpOn, { type: 'date' }) + '</div>' +
+      '<fieldset><legend>Contesto</legend><div class="value-list">' +
+      contexts.map(item => '<label class="toggle"><input type="checkbox" name="contexts" value="' + e(item.id) + '"' +
+        (data.contexts.includes(item.id) ? ' checked' : '') + '>' + e(item.title) + '</label>').join('') + '</div></fieldset>' +
+      '<div class="form-grid">' + ['time', 'energy'].map(dimension =>
+        picker(dimension, dimensions[dimension], selectOptions(categoryOptions(dimension, data[dimension]), data[dimension], 'Non specificato'))).join('') + '</div>';
+  } else if (kind === 'project') {
+    fields = field('title', 'Nome del progetto', data.title, { required: true }) + note('outcome', 'Risultato atteso', data.outcome) +
+      '<div class="form-grid">' + reference('role', 'Ruolo', 'role', data.role) + reference('goal', 'Goal', 'goal', data.goal) + '</div>' + archivedField(data);
+  } else if (kind === 'role') {
+    fields = field('title', 'Nome del ruolo', data.title, { required: true }) + note('description', 'Responsabilità', data.description) + archivedField(data);
+  } else if (kind === 'goal') {
+    fields = field('title', 'Nome dell’obiettivo', data.title, { required: true }) +
+      '<div class="form-grid">' + reference('cycle', 'Ciclo', 'cycle', data.cycle, 'Scegli un ciclo', true) + reference('role', 'Ruolo', 'role', data.role) + '</div>' +
+      Object.entries(goalFields).map(([name, label]) => note(name, label, data[name])).join('') +
+      note('progress', 'Avanzamento del risultato', data.progress) + archivedField(data);
+  } else if (kind === 'cycle') {
+    fields = field('title', 'Codice del ciclo', data.title, { required: true, extra: 'pattern="[A-Ea-e][0-9]{2}" placeholder="A27" autocapitalize="characters"' }) +
+      '<div class="form-grid">' + field('start', 'Inizio', data.start, { type: 'date', required: true }) +
+      field('end', 'Fine', data.end, { type: 'date', required: true }) + '</div>';
+  } else if (kind === 'vision') {
+    fields = note('purpose', 'Scopo', data.purpose) + note('vision', 'Visione', data.vision);
+  } else if (kind === 'category') {
+    fields = field('title', dimensions[data.dimension], data.title, { required: true }) + archivedField(data);
+  }
+  formSession = { kind, id: recordId, initial: data, expected: headsKey(record) };
+  $('#dialog-content').innerHTML = '<div class="dialog-heading"><h2 id="dialog-title">' +
+    e(kind === 'vision' || existing ? labels[kind] : 'Crea ' + labels[kind].toLocaleLowerCase('it-IT')) + '</h2>' +
+    cmd('cancel', '×', 'aria-label="Chiudi"', 'quiet close') + '</div>' +
+    '<form id="edit-form">' + fields + '<p id="form-error" class="form-error" role="alert"></p>' +
+    '<div class="dialog-footer">' + (kind === 'action' && existing ? cmd('delete', 'Elimina azione', '', 'danger') : '') +
+    cmd('cancel', 'Annulla', '', 'quiet') + '<button class="primary">Salva</button></div></form>';
+  const form = $('#edit-form');
+  if (kind === 'action') showActionFields(form);
+  if (!dialog.open) dialog.showModal();
+  form.querySelector('input:not([type=hidden]), textarea')?.focus();
+}
+
+function showActionFields(form) {
+  const list = form.elements.list.value;
+  form.querySelectorAll('[data-list-fields]').forEach(section => {
+    section.hidden = section.dataset.listFields !== list;
+    for (const input of section.querySelectorAll('input')) input.disabled = section.hidden;
+  });
+  form.elements.ticklerOn.required = list === 'tickler';
+  form.elements.entity.required = list === 'waiting';
+}
+
+function conflict(kind, key) {
+  const record = get(kind, key);
+  if (!record || !hasConflict(record)) return;
+  formSession = { kind, id: key, expected: headsKey(record), versions: record.versions };
+  const names = {
+    title: 'Titolo', notes: 'Note', list: 'Lista', contexts: 'Contesti', time: 'Tempo', energy: 'Energia',
+    project: 'Progetto', goal: 'Goal', ticklerOn: 'Data di ripresa', entity: 'In attesa da',
+    followUpOn: 'Sollecito', completedOn: 'Completamento', role: 'Ruolo', outcome: 'Risultato',
+    cycle: 'Ciclo', why: 'Perché', baseline: 'Situazione attuale', measure: 'Misura', tactics: 'Azioni sotto controllo',
+    progress: 'Avanzamento', archived: 'Archiviato', start: 'Inizio', end: 'Fine', purpose: 'Scopo', vision: 'Visione',
+    dimension: 'Categoria', description: 'Descrizione', week: 'Settimana', action: 'Azione',
+  };
+  const referent = { time: 'category', energy: 'category', project: 'project', goal: 'goal', role: 'role', cycle: 'cycle', action: 'action' };
+  const diff = new Set(Object.keys(names).filter(field =>
+    new Set(record.versions.map(head => JSON.stringify(head.data?.[field]))).size > 1));
+  function displayValue(field, value) {
+    if (field === 'list') return lists[value];
+    if (Array.isArray(value)) return value.map(id => named('category', id) || 'Valore non disponibile').join(', ');
+    if (referent[field] && value) return named(referent[field], value) || 'Voce non disponibile';
+    if (typeof value === 'boolean') return value ? 'Sì' : 'No';
+    return value;
+  }
+  const versions = record.versions.map((head, index) => {
+    const display = head.data ? detailFields(Object.entries(head.data).filter(([field]) =>
+      field === 'title' || diff.has(field)).map(([field, value]) => [names[field] || field, displayValue(field, value)])) : paragraph('Voce eliminata');
+    const changed = new Date(head.modifiedAt).toLocaleString('it-IT', { dateStyle: 'medium', timeStyle: 'short' });
+    return '<article class="card"><h3>Versione ' + (index + 1) + '</h3><p class="muted">' + e(changed) + '</p>' + display +
+      cmd('resolve', head.data ? 'Mantieni questa versione' : 'Mantieni l’eliminazione', 'data-index="' + index + '"', 'secondary') + '</article>';
+  });
+  $('#dialog-content').innerHTML = '<div class="dialog-heading"><h2 id="dialog-title">Conflitto · ' + e(labels[kind]) + '</h2>' +
+    cmd('cancel', '×', 'aria-label="Chiudi"', 'quiet close') + '</div>' +
+    '<p>Scegli la versione da mantenere. Il prossimo export includerà la risoluzione.</p><div class="conflicts">' +
+    versions.join('') + '</div>';
+  if (!dialog.open) dialog.showModal();
+}
+
+async function commit(change, message) {
+  state = await save(db, change);
+  channel?.postMessage('changed');
+  render();
+  if (message) notify(message);
+}
+function changeFor(record, value) {
+  return { kind: record.kind, id: record.id, expected: headsKey(record), data: value };
+}
+
+async function handleEdit(form) {
+  const { kind, id, initial, expected } = formSession;
+  const values = new FormData(form);
+  const data = { ...initial };
+  for (const key of Object.keys(initial)) {
+    if (key === 'contexts' || key === 'dimension' || key === 'completedOn') continue;
+    if (key === 'archived') data.archived = values.has('archived');
+    else if (values.has(key)) data[key] = values.get(key).trim();
+  }
+  if (kind === 'action') {
+    const availableContexts = new Set([...form.querySelectorAll('[name=contexts]')].map(input => input.value));
+    data.contexts = [...new Set([...values.getAll('contexts'), ...initial.contexts.filter(id => !availableContexts.has(id))])].sort();
+  }
+  if (kind === 'cycle') {
+    data.title = data.title.toUpperCase();
+    if (items('cycle').some(item => item.id !== id && item.title === data.title)) throw new Error('Esiste già un ciclo con questo codice.');
+    if (data.end < data.start) throw new Error('La fine del ciclo deve essere successiva o uguale all’inizio.');
+    const weeks = weekCount(data);
+    if (items('plan').some(item => item.cycle === id && (item.week > weeks || data.start !== initial.start))) {
+      throw new Error('Il ciclo ha già un piano. Mantieni la data di inizio e includi le settimane pianificate.');
+    }
+  }
+  if (kind === 'category' && items('category').some(item => item.id !== id && item.dimension === data.dimension &&
+    collator.compare(item.title, data.title) === 0)) throw new Error('Esiste già un valore con questo nome.');
+  await commit({ kind, id, expected, data }, 'Salvato.');
+  if (kind === 'cycle' && ui.section === 'goals') {
+    ui.cycle = id;
+    ui.week = 0;
+    render();
+  }
+  dialog.close();
+}
+
+function go(section, id = '') {
+  ui.section = section;
+  ui.detail = id;
+  ui.completed = false;
+  ui.archived = false;
+  render();
+  view.querySelector('h1')?.focus({ preventScroll: true });
+  window.scrollTo(0, 0);
+}
+function download() {
+  const blob = new Blob([serialize(state)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'gestione-personale-' + new Date().toISOString().replace(/[:.]/gu, '-') + '.json';
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+async function runCommand(button) {
+  const { command, id, kind, project = '', goal = '', list = 'inbox', cycle = '', dimension = 'context' } = button.dataset;
+  if (!state && command !== 'cancel') return;
+  switch (command) {
+    case 'navigate': go(id); break;
+    case 'detail': go(ui.section, id); break;
+    case 'related': go(button.dataset.section, id); break;
+    case 'back': go(ui.section); break;
+    case 'capture': go('inbox'); $('#quick-title')?.focus(); break;
+    case 'edit': {
+      const defaults = kind === 'action' ? { project, goal, list } : kind === 'goal' ? { cycle } : kind === 'category' ? { dimension } : {};
+      edit(kind, id, defaults);
+      break;
+    }
+    case 'cancel': dialog.close(); break;
+    case 'complete':
+    case 'promote': {
+      const record = get('action', id);
+      const data = dataOf(record);
+      if (!data || hasConflict(record)) return;
+      const change = command === 'promote' ? { list: 'next' } : { completedOn: data.completedOn ? '' : today() };
+      await commit(changeFor(record, { ...data, ...change }), command === 'promote' ? 'Azione aggiunta a Next Actions.' : '');
+      break;
+    }
+    case 'delete':
+      if (confirm('Eliminare questa azione? La cancellazione sarà propagata ai prossimi import.')) {
+        await commit({ ...formSession, data: null }, 'Azione eliminata.');
+        dialog.close();
+      }
+      break;
+    case 'unplan': {
+      const record = get('plan', id);
+      if (record && !hasConflict(record)) await commit(changeFor(record, null), 'Azione rimossa dal piano.');
+      break;
+    }
+    case 'export': download(); break;
+    case 'import': $('#import-file').click(); break;
+    case 'conflict': conflict(kind, id); break;
+    case 'resolve': {
+      const chosen = formSession.versions[Number(button.dataset.index)];
+      await commit({ ...formSession, data: chosen.data }, 'Conflitto risolto.');
+      dialog.close();
+      break;
+    }
+  }
+}
+document.addEventListener('click', event => {
+  const button = event.target.closest('button[data-command]');
+  if (!button) return;
+  button.disabled = true;
+  runCommand(button).catch(report).finally(() => { button.disabled = false; });
+});
+document.addEventListener('submit', event => {
+  const form = event.target;
+  if (!['quick', 'edit-form', 'plan-form'].includes(form.id)) return;
+  event.preventDefault();
+  const submit = form.querySelector('button:not([type=button])');
+  if (submit?.disabled) return;
+  if (submit) submit.disabled = true;
+  const run = async () => {
+    if (form.id === 'edit-form') {
+      $('#form-error').textContent = '';
+      await handleEdit(form);
+      return;
+    }
+    const values = new FormData(form);
+    if (form.id === 'quick') {
+      const title = values.get('title').trim();
+      if (!title) throw new Error('Scrivi un titolo per la nuova azione.');
+      await commit({ kind: 'action', id: crypto.randomUUID(), expected: headsKey(), data: newAction(title) }, 'Aggiunta in Inbox.');
+      $('#quick-title')?.focus();
+    } else {
+      const { cycle, week } = form.dataset;
+      const data = { cycle, week: Number(week), action: values.get('action') };
+      const id = planningId(cycle, data.week, data.action);
+      const record = get('plan', id);
+      if (record && hasConflict(record)) throw new Error('Risolvi il conflitto di questo impegno in Archivio JSON.');
+      await commit({ kind: 'plan', id, data, expected: headsKey(record) }, 'Aggiunta al piano settimanale.');
+    }
+  };
+  run().catch(error => {
+    if (form.id === 'edit-form' && $('#form-error')) $('#form-error').textContent = error.message;
+    else report(error);
+  }).finally(() => { if (submit) submit.disabled = false; });
+});
+document.addEventListener('change', event => {
+  const element = event.target;
+  if (element.id === 'completed') ui.completed = element.checked;
+  else if (element.id === 'archived') ui.archived = element.checked;
+  else if (element.id === 'cycle-select') { ui.cycle = element.value; ui.week = 0; }
+  else if (element.id === 'week-select') ui.week = Number(element.value);
+  else if (element.dataset.filter) ui.filters[element.dataset.filter] = element.value;
+  else if (element.form?.id === 'edit-form' && element.name === 'list') { showActionFields(element.form); return; }
+  else if (element.form?.id === 'edit-form' && element.name === 'start' && formSession.kind === 'cycle') {
+    if (element.value && !element.form.elements.end.value && !/^e/iu.test(element.form.elements.title.value)) {
+      element.form.elements.end.value = shiftDay(element.value, 83);
+    }
+    return;
+  } else return;
+  render();
+  if (element.id) document.getElementById(element.id)?.focus();
+  if (element.dataset.filter) view.querySelector('[data-filter="' + element.dataset.filter + '"]')?.focus();
+});
+$('#import-file').addEventListener('change', async event => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (!file) return;
+  try {
+    const incoming = parseBackup(await file.text());
+    try {
+      state = await importArchive(db, incoming, false);
+    } catch (error) {
+      if (error.name !== 'DifferentArchive') throw error;
+      if (!confirm(error.message)) return;
+      state = await importArchive(db, incoming, true);
+    }
+    channel?.postMessage('changed');
+    go('archive');
+    const count = state.records.filter(hasConflict).length;
+    notify(count ? 'Import completato. Conflitti da risolvere: ' + count + '.' : 'Archivio aggiornato.');
+  } catch (error) { report(error); }
+});
+
+async function offline() {
+  const status = $('#offline');
+  if (!('serviceWorker' in navigator)) {
+    status.textContent = 'Per l’uso offline apri da HTTPS o localhost.';
+    return;
+  }
+  try {
+    await navigator.serviceWorker.register('./sw.js');
+    await navigator.serviceWorker.ready;
+    status.textContent = 'Disponibile offline';
+  } catch {
+    status.textContent = 'Preparazione offline non riuscita.';
+  }
+}
+
+async function start() {
+  try {
+    db = await openArchive();
+    state = await load(db);
+    render();
+    channel?.addEventListener('message', async () => {
+      try { state = await load(db); render(); } catch (error) { report(error); }
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && state && today() !== renderedToday) render();
+    });
+    setInterval(() => { if (!document.hidden && today() !== renderedToday) render(); }, 60000);
+    offline();
+  } catch (error) {
+    view.innerHTML = heading('Archivio non disponibile') + empty(error.message);
+    report(error);
+  }
+}
+start();

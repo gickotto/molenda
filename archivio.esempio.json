@@ -1,0 +1,214 @@
+{
+  "format": "gestione-personale",
+  "schemaVersion": 1,
+  "exportedAt": "2026-12-04T00:00:00.000Z",
+  "archiveIds": [
+    "e0d583b4-a5da-430b-b4eb-b4f399adbb80"
+  ],
+  "records": [
+    {
+      "kind": "category",
+      "id": "00000000-0000-4000-8000-000000000100",
+      "versions": [
+        {
+          "clock": {
+            "00000000-0000-4000-8000-000000000002": 1
+          },
+          "data": {
+            "archived": false,
+            "dimension": "context",
+            "title": "Sera"
+          },
+          "modifiedAt": "2000-01-01T00:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "kind": "category",
+      "id": "00000000-0000-4000-8000-000000000101",
+      "versions": [
+        {
+          "clock": {
+            "00000000-0000-4000-8000-000000000002": 1
+          },
+          "data": {
+            "archived": false,
+            "dimension": "context",
+            "title": "Weekend"
+          },
+          "modifiedAt": "2000-01-01T00:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "kind": "category",
+      "id": "00000000-0000-4000-8000-000000000102",
+      "versions": [
+        {
+          "clock": {
+            "00000000-0000-4000-8000-000000000002": 1
+          },
+          "data": {
+            "archived": false,
+            "dimension": "context",
+            "title": "Casa"
+          },
+          "modifiedAt": "2000-01-01T00:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "kind": "category",
+      "id": "00000000-0000-4000-8000-000000000103",
+      "versions": [
+        {
+          "clock": {
+            "00000000-0000-4000-8000-000000000002": 1
+          },
+          "data": {
+            "archived": false,
+            "dimension": "context",
+            "title": "Ufficio"
+          },
+          "modifiedAt": "2000-01-01T00:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "kind": "category",
+      "id": "00000000-0000-4000-8000-000000000104",
+      "versions": [
+        {
+          "clock": {
+            "00000000-0000-4000-8000-000000000002": 1
+          },
+          "data": {
+            "archived": false,
+            "dimension": "context",
+            "title": "Viaggio"
+          },
+          "modifiedAt": "2000-01-01T00:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "kind": "category",
+      "id": "00000000-0000-4000-8000-000000000105",
+      "versions": [
+        {
+          "clock": {
+            "00000000-0000-4000-8000-000000000002": 1
+          },
+          "data": {
+            "archived": false,
+            "dimension": "time",
+            "title": "15m"
+          },
+          "modifiedAt": "2000-01-01T00:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "kind": "category",
+      "id": "00000000-0000-4000-8000-000000000106",
+      "versions": [
+        {
+          "clock": {
+            "00000000-0000-4000-8000-000000000002": 1
+          },
+          "data": {
+            "archived": false,
+            "dimension": "time",
+            "title": "1h"
+          },
+          "modifiedAt": "2000-01-01T00:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "kind": "category",
+      "id": "00000000-0000-4000-8000-000000000107",
+      "versions": [
+        {
+          "clock": {
+            "00000000-0000-4000-8000-000000000002": 1
+          },
+          "data": {
+            "archived": false,
+            "dimension": "time",
+            "title": "4h"
+          },
+          "modifiedAt": "2000-01-01T00:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "kind": "category",
+      "id": "00000000-0000-4000-8000-000000000108",
+      "versions": [
+        {
+          "clock": {
+            "00000000-0000-4000-8000-000000000002": 1
+          },
+          "data": {
+            "archived": false,
+            "dimension": "time",
+            "title": "1g"
+          },
+          "modifiedAt": "2000-01-01T00:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "kind": "category",
+      "id": "00000000-0000-4000-8000-000000000109",
+      "versions": [
+        {
+          "clock": {
+            "00000000-0000-4000-8000-000000000002": 1
+          },
+          "data": {
+            "archived": false,
+            "dimension": "energy",
+            "title": "Bassa"
+          },
+          "modifiedAt": "2000-01-01T00:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "kind": "category",
+      "id": "00000000-0000-4000-8000-000000000110",
+      "versions": [
+        {
+          "clock": {
+            "00000000-0000-4000-8000-000000000002": 1
+          },
+          "data": {
+            "archived": false,
+            "dimension": "energy",
+            "title": "Media"
+          },
+          "modifiedAt": "2000-01-01T00:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "kind": "category",
+      "id": "00000000-0000-4000-8000-000000000111",
+      "versions": [
+        {
+          "clock": {
+            "00000000-0000-4000-8000-000000000002": 1
+          },
+          "data": {
+            "archived": false,
+            "dimension": "energy",
+            "title": "Alta"
+          },
+          "modifiedAt": "2000-01-01T00:00:00.000Z"
+        }
+      ]
+    }
+  ]
+}

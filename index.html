@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#153a32">
+  <meta name="description" content="Gestisci azioni, progetti e obiettivi in cicli di 12 settimane.">
+  <title>Gestione personale</title>
+  <link rel="icon" href="./icona-192.png">
+  <link rel="apple-touch-icon" href="./icona-192.png">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="stylesheet" href="./stile.css">
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Vai al contenuto</a>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand"><img src="./icona-192.png" width="38" height="38" alt=""><span>Gestione <br>personale</span></div>
+      <nav id="nav" aria-label="Sezioni"></nav>
+      <p class="offline" role="status" id="offline">Verifica disponibilità offline…</p>
+    </aside>
+    <main id="main">
+      <header class="topbar"><span id="today"></span><button class="primary" data-command="capture">+ Cattura</button></header>
+      <div id="banner"></div>
+      <section id="view" aria-live="polite"><p class="empty">Apertura archivio…</p></section>
+    </main>
+  </div>
+  <div id="feedback" role="status" aria-live="polite"></div>
+  <dialog id="dialog" aria-labelledby="dialog-title">
+    <div id="dialog-content"></div>
+  </dialog>
+  <input id="import-file" class="visually-hidden" type="file" accept=".json,application/json" tabindex="-1">
+</body>
+</html>
