@@ -1,9 +1,20 @@
-export const version = 1;
+export const version = 2;
 export const lists = {
   inbox: 'Inbox', next: 'Next Actions', tickler: 'Tickler',
   waiting: 'Waiting For', someday: 'Someday',
 };
 export const dimensions = { context: 'Contesto', time: 'Tempo', energy: 'Energia' };
+export const priorities = {
+  P1: 'Importante · Urgente', P2: 'Importante · Non urgente',
+  P3: 'Non importante · Urgente', P4: 'Non importante · Non urgente',
+};
+export const planningTags = { today: 'Today', thisWeek: 'This week' };
+export const exportGroups = [
+  ['Azioni', ['action']], ['Progetti', ['project']], ['Goal e cicli', ['goal', 'cycle']],
+  ['Piano settimanale', ['plan']], ['Ruoli', ['role']], ['Visione e scopo', ['vision']],
+  ['Configurazioni generali', ['category']],
+];
+export const recordKinds = exportGroups.flatMap(([, kinds]) => kinds);
 
 const uuidPattern = '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
 const id = { type: 'string', pattern: uuidPattern };
@@ -45,6 +56,8 @@ const payloads = {
   category: object({ title, dimension: { enum: Object.keys(dimensions) }, archived: flag }),
   plan: object({ cycle: id, week, action: id }),
 };
+payloads.action.properties.priority = { enum: ['', ...Object.keys(priorities)] };
+payloads.action.properties.tags = array({ enum: Object.keys(planningTags) }, { uniqueItems: true });
 payloads.action.allOf = [
   { if: { properties: { list: { const: 'tickler' } } }, then: { properties: { ticklerOn: date } } },
   { if: { properties: { list: { const: 'waiting' } } }, then: { properties: { entity: title } } },
@@ -65,6 +78,7 @@ const recordSchemas = Object.entries(payloads).map(([kind, data]) => object({
 const backup = object({
   format: { const: 'gestione-personale' }, schemaVersion: { const: version }, exportedAt: timestamp,
   archiveIds: array(id, { uniqueItems: true, minItems: 1 }),
+  includedKinds: array({ enum: recordKinds }, { minItems: 1, uniqueItems: true }),
   records: array({ oneOf: recordSchemas }),
 });
 
@@ -100,7 +114,7 @@ export function weekRange(cycle, number) {
 
 export function newAction(name = '') {
   return {
-    title: name, notes: '', list: 'inbox', contexts: [], time: '', energy: '',
+    title: name, notes: '', list: 'inbox', contexts: [], time: '', energy: '', priority: '', tags: [],
     project: '', goal: '', ticklerOn: '', entity: '', followUpOn: '', completedOn: '',
   };
 }
@@ -178,12 +192,18 @@ function validateDomain(entry) {
 
 export function parseBackup(source) {
   const file = JSON.parse(source);
-  if (file?.format === 'gestione-personale' && file.schemaVersion !== version) {
-    throw new Error('Versione del JSON non supportata.');
+  if (file?.format === 'gestione-personale') {
+    if (file.schemaVersion === 1 && !Object.hasOwn(file, 'includedKinds')) {
+      file.schemaVersion = version;
+      file.includedKinds = [...recordKinds];
+    } else if (file.schemaVersion !== version) {
+      throw new Error('Versione del JSON non supportata.');
+    }
   }
   check(backup, file, 'archivio');
   const keys = new Set();
   for (const entry of file.records) {
+    if (!file.includedKinds.includes(entry.kind)) throw new Error('Il JSON contiene dati fuori dalla selezione dichiarata.');
     const key = recordKey(entry);
     if (keys.has(key)) throw new Error('L’archivio contiene un identificativo duplicato.');
     keys.add(key);
@@ -244,12 +264,45 @@ const categorySeeds = Object.entries(defaultCategories).flatMap(([dimension, nam
 ).map((data, index) => ({
   id: '00000000-0000-4000-8000-' + String(index + 100).padStart(12, '0'), data,
 }));
+// Gli ID dei valori della 1.1 restano invariati per preservare i riferimenti.
+const extraContexts = ['PC', 'Telefono'].map((title, index) => ({
+  id: '00000000-0000-4000-8000-' + String(index + 112).padStart(12, '0'),
+  data: { title, dimension: 'context', archived: false },
+}));
+categorySeeds.push(...extraContexts);
 const defaultPosition = new Map(categorySeeds.map(({ id }, index) => [id, index]));
+const contextKey = title => title.trim().toLocaleLowerCase('it-IT');
+const addedContextPositions = new Map(extraContexts.map(({ id, data }) => [contextKey(data.title), defaultPosition.get(id)]));
+
+function seedCategory({ id, data }) {
+  return revised(undefined, 'category', id, data, seedDevice, '2000-01-01T00:00:00.000Z');
+}
 
 export function initialRecords() {
-  return categorySeeds.map(({ id, data }) =>
-    revised(undefined, 'category', id, data, seedDevice, '2000-01-01T00:00:00.000Z')
-  );
+  return categorySeeds.map(seedCategory);
+}
+
+export function addDefaultContexts(records) {
+  const hasContext = ({ id, data }) => records.some(record => record.kind === 'category' && (
+    record.id === id || record.versions.some(({ data: value }) =>
+      value?.dimension === 'context' && contextKey(value.title) === contextKey(data.title))
+  ));
+  const missing = extraContexts.filter(entry => !hasContext(entry));
+  return missing.length ? mergeRecords(records, missing.map(seedCategory)) : records;
+}
+
+export function contextAliases(categories) {
+  // Due dispositivi possono avere sia il valore predefinito sia quello creato a mano.
+  const aliases = new Map();
+  for (const { id, data } of extraContexts) {
+    const seed = categories.find(item => item.id === id && contextKey(item.title) === contextKey(data.title));
+    if (!seed) continue;
+    const custom = categories.filter(item => item.id !== id && item.dimension === 'context' &&
+      contextKey(item.title) === contextKey(data.title));
+    const replacement = custom.find(item => !item.archived) || custom[0];
+    if (replacement) aliases.set(id, replacement.id);
+  }
+  return aliases;
 }
 
 // UUIDv7 conserva l’ordine di creazione anche dopo modifiche ed export.
@@ -266,18 +319,23 @@ export function newCategoryId(records) {
   return time.slice(0, 8) + '-' + time.slice(8) + '-7' + crypto.randomUUID().slice(15);
 }
 export function compareCategory(a, b, byTitle) {
-  const first = defaultPosition.get(a.id) ?? Infinity;
-  const second = defaultPosition.get(b.id) ?? Infinity;
+  const position = item => defaultPosition.get(item.id) ??
+    (item.dimension === 'context' ? addedContextPositions.get(contextKey(item.title)) : undefined) ?? Infinity;
+  const first = position(a);
+  const second = position(b);
   if (first !== second) return first - second;
   if (timedCategory(a.id) && timedCategory(b.id)) return a.id.localeCompare(b.id);
   if (timedCategory(a.id) !== timedCategory(b.id)) return timedCategory(a.id) ? 1 : -1;
   return byTitle(a, b) || a.id.localeCompare(b.id);
 }
 
-export function serialize(state, exportedAt = new Date().toISOString()) {
+export function serialize(state, exportedAt = new Date().toISOString(), includedKinds = recordKinds) {
+  const selection = recordKinds.filter(kind => includedKinds.includes(kind));
+  if (!selection.length) throw new Error('Seleziona almeno un tipo di dati da esportare.');
   return JSON.stringify({
     format: 'gestione-personale', schemaVersion: version, exportedAt,
-    archiveIds: [...state.archiveIds].sort(), records: mergeRecords([], state.records),
+    archiveIds: [...state.archiveIds].sort(), includedKinds: selection,
+    records: mergeRecords([], state.records.filter(record => selection.includes(record.kind))),
   }, null, 2);
 }
 
@@ -291,7 +349,7 @@ export function effectiveGoal(action, projects) {
 }
 
 export function actionInList(action, list, asOf) {
-  return action.list === list || (list === 'inbox' && action.list === 'tickler' && !action.completedOn && action.ticklerOn <= asOf);
+  return action.list === list || (list === 'inbox' && action.list === 'tickler' && action.ticklerOn <= asOf);
 }
 export function projectNext(actions, projectId) {
   return actions.filter(action => action.project === projectId && action.list === 'next' && !action.completedOn);

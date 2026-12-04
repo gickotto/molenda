@@ -7,7 +7,7 @@
       "const": "gestione-personale"
     },
     "schemaVersion": {
-      "const": 1
+      "const": 2
     },
     "exportedAt": {
       "type": "string",
@@ -22,6 +22,23 @@
       },
       "uniqueItems": true,
       "minItems": 1
+    },
+    "includedKinds": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "action",
+          "project",
+          "goal",
+          "cycle",
+          "plan",
+          "role",
+          "vision",
+          "category"
+        ]
+      },
+      "minItems": 1,
+      "uniqueItems": true
     },
     "records": {
       "type": "array",
@@ -175,6 +192,25 @@
                                   "const": ""
                                 }
                               ]
+                            },
+                            "priority": {
+                              "enum": [
+                                "",
+                                "P1",
+                                "P2",
+                                "P3",
+                                "P4"
+                              ]
+                            },
+                            "tags": {
+                              "type": "array",
+                              "items": {
+                                "enum": [
+                                  "today",
+                                  "thisWeek"
+                                ]
+                              },
+                              "uniqueItems": true
                             }
                           },
                           "required": [
@@ -901,6 +937,7 @@
     "schemaVersion",
     "exportedAt",
     "archiveIds",
+    "includedKinds",
     "records"
   ],
   "additionalProperties": false

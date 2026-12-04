@@ -1,10 +1,10 @@
-# Gestione personale 1.1
+# Gestione personale 1.2
 
 Una PWA per GTD e pianificazione in cicli di 12 settimane. Il pacchetto contiene i file pronti da pubblicare. GitHub Pages serve l’app via HTTPS. Azioni, progetti, ruoli e goal sono salvati in IndexedDB nel browser di ciascun dispositivo. Il trasferimento dei dati avviene importando ed esportando un file JSON.
 
 ## Pubblicazione su GitHub Pages
 
-1. Estrai `GestionePersonale_PWA_1.1.zip`. Entra nella cartella `gestione-personale`, dove trovi `index.html`.
+1. Estrai `GestionePersonale_PWA_1.2.zip`. Entra nella cartella `gestione-personale`, dove trovi `index.html`.
 2. Su GitHub crea un repository pubblico, per esempio `gestione-personale`. Dalla scheda **Code** scegli **Add file → Upload files**. Carica i file **dentro** la cartella estratta, così `index.html` sarà alla radice del repository. Carica anche `.nojekyll`; se il file nascosto non compare nel selettore, puoi crearlo in GitHub tramite **Add file → Create new file**.
 3. Conferma il commit sul branch `main`. Apri **Settings → Pages**. Sotto **Build and deployment**, seleziona **Deploy from a branch**, scegli `main` e `/(root)`, quindi **Save**.
 4. Attendi che GitHub mostri l’indirizzo pubblicato in **Settings → Pages**. Con il nome di esempio sarà `https://TUO-UTENTE.github.io/gestione-personale/`. Usa l’indirizzo HTTPS.
@@ -20,17 +20,21 @@ La pubblicazione standard su GitHub Pages è accessibile pubblicamente. Carica i
 - **Projects.** Crea un progetto e aggiungi azioni dal dettaglio oppure collegale modificando un’azione esistente. **Rendi next action** la rende visibile anche in **Next Actions**. I progetti attivi privi di azioni aperte in **Next Actions** vengono evidenziati.
 - **Tickler.** Imposta la data di ripresa. Le azioni sono raggruppate per settimana, da lunedì a domenica. Quando arriva la data, la voce è disponibile anche in Inbox finché la chiarisci, la riprogrammi o la completi.
 - **Waiting For.** Indica la persona, il team o il fornitore da cui aspetti qualcosa. Le voci con lo stesso nome, a prescindere da maiuscole e spazi ripetuti, sono raccolte sotto la stessa entità. Puoi registrare una data di sollecito.
-- **Next Actions e completamento.** Filtra per contesto, tempo ed energia. Su smartphone, tocca l’icona **Filtri** nella scheda **Azioni**. Usa il cerchio accanto alla voce per completarla e **Completate** per rivederla o riaprirla.
+- **Next Actions.** Assegna una priorità P1, P2, P3 o P4 dalla riga o dal dettaglio dell’azione. Le sezioni seguono importanza e urgenza. Apri **Da classificare** per assegnare una priorità alle azioni che ne sono prive.
+- **Tag e filtri.** Imposta **Today** e **This week** direttamente dalla riga. Sono tag manuali, anche cumulabili, e restano attivi finché li togli. I filtri rapidi **Tutte**, **Today** e **This week** si combinano con Contesto, Tempo ed Energia. Su smartphone, questi ultimi si aprono dall’icona **Filtri** nella scheda **Azioni**.
+- **Completamento e riapertura.** Tocca il cerchio vuoto per completare un’azione. Attiva **Completate** e tocca lo stesso cerchio, ora spuntato, per riaprirla. Un’azione del Tickler già ripresa in Inbox è visibile anche lì con **Completate** attivo.
 - **Goals.** Crea un ciclo con un codice come `A27`, poi compila i cinque campi del goal. Se scegli una data di inizio, l’app propone una durata di 12 settimane, modificabile. Per un ciclo `E` puoi indicare un periodo di durata diversa. Dal piano settimanale aggiungi le next actions collegate ai goal attivi del ciclo. Il punteggio conta le azioni pianificate con una data di completamento nella settimana selezionata. Ogni azione eredita il goal del progetto se il collegamento diretto è vuoto.
-- **Roles, Vision & Purpose e Impostazioni.** Collega progetti e goal ai ruoli, annota visione e scopo e personalizza i valori di Contesto, Tempo ed Energia.
+- **Roles, Vision & Purpose e Impostazioni.** Collega progetti e goal ai ruoli, annota visione e scopo e personalizza i valori di Contesto, Tempo ed Energia. Tra i contesti predefiniti trovi **PC** e **Telefono** dopo **Viaggio**.
 
 ## Scambio tra dispositivi e backup su NFS
 
-1. Sul dispositivo A apri **Archivio JSON → Esporta JSON**.
+1. Sul dispositivo A apri **Archivio JSON → Esporta JSON**. Lascia **Backup completo** selezionato per una copia integrale, oppure scegli i tipi di dati da includere.
 2. Trasferisci il file al dispositivo B. Puoi usare la tua cartella NFS come punto di scambio o inviarlo con il metodo che preferisci.
-3. Sul dispositivo B scegli **Importa e unisci**. Il primo import su un’app vuota ripristina l’archivio. Se entrambi i dispositivi hanno già dati di archivi diversi, l’app chiede conferma prima di unirli.
+3. Sul dispositivo B scegli **Importa e unisci**. Il primo import di un backup completo su un’app vuota ripristina l’archivio. Se entrambi i dispositivi hanno già dati di archivi diversi, l’app chiede conferma prima di unirli.
 4. Se B aveva modifiche proprie, o se hai risolto un conflitto su B, esporta da B e importa su A per riportare anche quelle modifiche.
 5. Per il backup, conserva sul NFS più export datati. Per ripristinarne uno, apri la PWA in un profilo browser vuoto e importa il file. Un import in un profilo che contiene già dati li unisce.
+
+Un export parziale può includere **Azioni**, **Progetti**, **Goal e cicli**, **Piano settimanale**, **Ruoli**, **Visione e scopo** e **Configurazioni generali**. I riferimenti ai progetti, ai goal e alle categorie sono conservati. Quando importi un file, le voci escluse restano nel dispositivo di destinazione. I collegamenti diventano visibili quando i relativi elementi sono già presenti o vengono importati in seguito.
 
 Le modifiche a record diversi vengono unite. Se due dispositivi modificano lo stesso record in parallelo, **Archivio JSON** conserva le versioni concorrenti e permette di sceglierne una, anche nel caso di una modifica concorrente con un’eliminazione. Importare di nuovo lo stesso file non duplica le voci.
 
@@ -40,10 +44,10 @@ Il JSON è leggibile e non è cifrato. IndexedDB è legato al profilo del browse
 
 Per provarla senza GitHub su Linux, dalla cartella estratta avvia `python3 -m http.server 8000 --bind 127.0.0.1` e apri [http://localhost:8000/](http://localhost:8000/).
 
-Per passare dalla prima versione alla 1.1, mantieni lo stesso indirizzo GitHub Pages e sostituisci i file alla radice del repository con quelli della cartella estratta. La 1.1 include già una cache aggiornata. Dopo il deploy, apri l’app con connessione, chiudi tutte le schede e le finestre dell’app, poi riaprila. I dati sono nello stesso archivio locale e i JSON già esportati restano importabili.
+Per aggiornare alla 1.2, mantieni lo stesso indirizzo GitHub Pages e sostituisci i file alla radice del repository con quelli della cartella estratta. La 1.2 include già una cache aggiornata. Dopo il deploy, apri l’app con connessione, chiudi tutte le schede e le finestre dell’app, poi riaprila. I dati sono nello stesso archivio locale e i JSON già esportati restano importabili.
 
 ## Formato JSON
 
-Il pacchetto include `archivio.schema.json` (JSON Schema Draft 2020-12) e `archivio.esempio.json` (archivio vuoto con le categorie iniziali). Il file completo contiene la versione del formato, gli ID degli archivi uniti e le revisioni dei record. Ogni revisione conserva un contatore per dispositivo, così l’unione distingue le modifiche successive da quelle concorrenti senza usare l’orologio come criterio di scelta. Un record eliminato è rappresentato da una revisione con `data: null`, che permette di propagare l’eliminazione. Le date di ripresa, scadenza e completamento sono date di calendario `AAAA-MM-GG`. Gli orari tecnici delle revisioni sono in UTC.
+Il pacchetto include `archivio.schema.json` (JSON Schema Draft 2020-12) e `archivio.esempio.json` (archivio vuoto con le categorie iniziali). Il formato JSON 2 contiene gli ID degli archivi uniti, l’elenco `includedKinds` delle raccolte incluse e le revisioni dei record. La 1.2 importa anche i backup in formato 1. Per scambiare i nuovi export tra dispositivi, aggiorna entrambi alla 1.2. Ogni revisione conserva un contatore per dispositivo, così l’unione distingue le modifiche successive da quelle concorrenti senza usare l’orologio come criterio di scelta. Un record eliminato è rappresentato da una revisione con `data: null`, che permette di propagare l’eliminazione. Le date di ripresa, scadenza e completamento sono date di calendario `AAAA-MM-GG`. Gli orari tecnici delle revisioni sono in UTC.
 
 Oltre allo schema, l’import controlla l’unicità di ogni coppia tipo/ID, la coerenza degli ID del piano, le date effettive e che siano presenti solo le revisioni correnti di ogni record. Eventuali collegamenti a record eliminati o in conflitto restano nell’archivio per conservare la relazione originaria.

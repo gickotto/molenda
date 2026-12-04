@@ -1,9 +1,19 @@
 {
   "format": "gestione-personale",
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "exportedAt": "2026-12-04T00:00:00.000Z",
   "archiveIds": [
     "e0d583b4-a5da-430b-b4eb-b4f399adbb80"
+  ],
+  "includedKinds": [
+    "action",
+    "project",
+    "goal",
+    "cycle",
+    "plan",
+    "role",
+    "vision",
+    "category"
   ],
   "records": [
     {
@@ -205,6 +215,40 @@
             "archived": false,
             "dimension": "energy",
             "title": "Alta"
+          },
+          "modifiedAt": "2000-01-01T00:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "kind": "category",
+      "id": "00000000-0000-4000-8000-000000000112",
+      "versions": [
+        {
+          "clock": {
+            "00000000-0000-4000-8000-000000000002": 1
+          },
+          "data": {
+            "archived": false,
+            "dimension": "context",
+            "title": "PC"
+          },
+          "modifiedAt": "2000-01-01T00:00:00.000Z"
+        }
+      ]
+    },
+    {
+      "kind": "category",
+      "id": "00000000-0000-4000-8000-000000000113",
+      "versions": [
+        {
+          "clock": {
+            "00000000-0000-4000-8000-000000000002": 1
+          },
+          "data": {
+            "archived": false,
+            "dimension": "context",
+            "title": "Telefono"
           },
           "modifiedAt": "2000-01-01T00:00:00.000Z"
         }

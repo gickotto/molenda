@@ -1,4 +1,4 @@
-import { headsKey, initialRecords, mergeRecords, recordKey, revised } from './modello.mjs';
+import { addDefaultContexts, headsKey, initialRecords, mergeRecords, recordKey, recordKinds, revised } from './modello.mjs';
 
 export function openArchive() {
   return new Promise((resolve, reject) => {
@@ -23,6 +23,8 @@ function update(db, callback) {
           device: crypto.randomUUID(), archiveIds: [crypto.randomUUID()],
           pristine: true, records: initialRecords(),
         });
+        const records = addDefaultContexts(result.records);
+        if (records !== result.records) result = { ...result, records };
         storage.put(result, 'archive');
       } catch (error) {
         failure = error;
@@ -56,10 +58,11 @@ export function importArchive(db, file, allowForeign) {
       error.name = 'DifferentArchive';
       throw error;
     }
+    const isFullBackup = recordKinds.every(kind => file.includedKinds.includes(kind));
     return {
       ...state, pristine: false,
       archiveIds: [...new Set([...(state.pristine ? [] : state.archiveIds), ...file.archiveIds])].sort(),
-      records: mergeRecords(state.pristine ? [] : state.records, file.records),
+      records: mergeRecords(state.pristine && isFullBackup ? [] : state.records, file.records),
     };
   });
 }

@@ -1,6 +1,6 @@
 import {
-  actionInList, collect, compareCategory, dataOf, dimensions, displayDate, effectiveGoal, groupActions, hasConflict,
-  headsKey, lists, newAction, newCategoryId, parseBackup, planningId, projectNext, serialize, shiftDay,
+  actionInList, collect, compareCategory, contextAliases, dataOf, dimensions, displayDate, effectiveGoal, exportGroups, groupActions, hasConflict,
+  headsKey, lists, newAction, newCategoryId, parseBackup, planningId, planningTags, priorities, projectNext, serialize, shiftDay,
   today, visionId, weekCount, weekRange,
 } from './modello.mjs';
 import { importArchive, load, openArchive, save } from './archivio.mjs';
@@ -52,10 +52,11 @@ const blank = {
   category: { title: '', dimension: 'context', archived: false },
   vision: { purpose: '', vision: '' },
 };
-const ui = { section: 'inbox', detail: '', completed: false, archived: false, filters: {}, filtersExpanded: false, cycle: '', week: 0 };
+const ui = { section: 'inbox', detail: '', completed: false, archived: false, filters: {}, filtersExpanded: false, planningFilter: '', unclassified: false, cycle: '', week: 0 };
 let db;
 let state;
 let model;
+let categoryAliases = new Map();
 let formSession;
 let feedbackTimer;
 let renderedToday;
@@ -68,7 +69,8 @@ const e = escape;
 const byTitle = (a, b) => collator.compare(a.title ?? '', b.title ?? '');
 const get = (kind, id) => state.records.find(record => record.kind === kind && record.id === id);
 const items = kind => model[kind] ?? [];
-const named = (kind, id) => items(kind).find(item => item.id === id)?.title;
+const visibleCategoryId = id => categoryAliases.get(id) ?? id;
+const named = (kind, id) => items(kind).find(item => item.id === (kind === 'category' ? visibleCategoryId(id) : id))?.title;
 const openActions = actions => actions.filter(action => ui.completed || !action.completedOn);
 const active = records => records.filter(item => ui.archived || !item.archived);
 const cmd = (name, label, attrs = '', style = '') => '<button type="button" class="' + style + '" data-command="' + name + '" ' + attrs + '>' + label + '</button>';
@@ -105,6 +107,9 @@ function render() {
   model = Object.fromEntries(Object.keys(labels).map(kind => [kind, collect(state.records, kind).sort(
     kind === 'category' ? (a, b) => compareCategory(a, b, byTitle) : byTitle
   )]));
+  categoryAliases = contextAliases(model.category);
+  model.category = model.category.filter(item => !categoryAliases.has(item.id));
+  ui.filters.context = visibleCategoryId(ui.filters.context);
   document.body.dataset.section = ui.section;
   const inboxCount = model.action.filter(action => !action.completedOn && actionInList(action, 'inbox', renderedToday)).length;
   $('#nav').innerHTML = renderNav(sections, inboxCount);
@@ -156,11 +161,11 @@ function quickCapture() {
     '<span class="button-label">Aggiungi</span></button></form>';
 }
 
-function row(action, { inProject = false, inTickler = false, inWaiting = false } = {}) {
+function row(action, { inProject = false, inTickler = false, inWaiting = false, inNext = false } = {}) {
   const { id } = action;
   const project = inProject ? '' : named('project', action.project);
   const goal = named('goal', effectiveGoal(action, items('project')));
-  const selectedCategories = new Set([...action.contexts, action.time, action.energy]);
+  const selectedCategories = new Set([...action.contexts, action.time, action.energy].map(visibleCategoryId));
   const categories = Object.keys(dimensions).flatMap(dimension =>
     categoryOptions(dimension, '', true).filter(category => selectedCategories.has(category.id)).map(category => category.title)
   );
@@ -172,12 +177,14 @@ function row(action, { inProject = false, inTickler = false, inWaiting = false }
     action.completedOn ? 'Completata ' + displayDate(action.completedOn) : '',
   ].filter(Boolean);
   return '<li class="action ' + (action.completedOn ? 'done' : '') + '">' +
-    cmd('complete', action.completedOn ? '✓' : '<span aria-hidden="true"></span>', idAttr(id) +
+    cmd('complete', '<span class="check-mark" aria-hidden="true">' + (action.completedOn ? '✓' : '') + '</span>', idAttr(id) +
+      ' aria-pressed="' + Boolean(action.completedOn) + '"' +
       ' title="' + (action.completedOn ? 'Riapri azione' : 'Completa azione') + '" aria-label="' +
       e((action.completedOn ? 'Riapri ' : 'Completa ') + action.title) + '"', 'check') +
     '<div class="action-body">' + cmd('edit', e(action.title), kindAttr('action') + ' ' + idAttr(id), 'action-title') +
     '<div class="row-tags">' + source + review + [...categories, project, goal].filter(Boolean).map(text => tag(text)).join('') + '</div>' +
     (dates.length ? '<div class="row-date">' + dates.map(e).join(' · ') + '</div>' : '') + '</div>' +
+    (inNext ? planningControls(action) : '') +
     (inProject && !action.completedOn && action.list !== 'next'
       ? cmd('promote', 'Rendi next action', idAttr(id), 'quiet promote') : '') + '</li>';
 }
@@ -185,10 +192,54 @@ function actionRows(actions, options) {
   return actions.length ? '<ul class="actions">' + actions.map(action => row(action, options)).join('') + '</ul>' : empty('Nessuna azione da mostrare.');
 }
 
+function priorityOptions(selected, withDescriptions = false) {
+  return option('', withDescriptions ? 'Da classificare' : 'P—', selected) +
+    Object.entries(priorities).map(([key, description]) =>
+      option(key, withDescriptions ? key + ' · ' + description : key, selected)
+    ).join('');
+}
+
+function planningControls(action) {
+  const toggles = Object.entries(planningTags).map(([key, label]) => {
+    const assigned = Boolean(action.tags?.includes(key));
+    return cmd('planning-tag', label, idAttr(action.id) + ' data-tag="' + key +
+      '" aria-pressed="' + assigned + '" aria-label="' + e(label + ' · ' + action.title) + '"', 'planning-tag');
+  }).join('');
+  return '<div class="planning-controls">' + toggles +
+    '<select data-action-priority="' + e(action.id) + '" aria-label="' + e('Priorità · ' + action.title) +
+    '">' + priorityOptions(action.priority ?? '') + '</select></div>';
+}
+
+function nextGroups(actions) {
+  const unclassified = actions.filter(action => !action.priority);
+  const scope = [['', 'Tutte'], ...Object.entries(planningTags)].map(([key, label]) =>
+    cmd('planning-filter', label, 'data-tag="' + key + '" aria-pressed="' + (ui.planningFilter === key) + '"', 'planning-filter')
+  ).join('');
+  const review = unclassified.length || ui.unclassified
+    ? cmd('unclassified', ui.unclassified ? '← Priorità P1–P4' : 'Da classificare (' + unclassified.length + ')',
+      'aria-pressed="' + ui.unclassified + '"', 'quiet review-priority') : '';
+  const toolbar = '<div class="next-toolbar"><div class="planning-filters" role="group" aria-label="Filtra per tag">' + scope +
+    '</div>' + review + '</div>';
+  if (ui.unclassified) {
+    return toolbar + '<section class="priority-section"><h2>Da classificare</h2>' +
+      actionRows(unclassified, { inNext: true }) + '</section>';
+  }
+  return toolbar + Object.entries(priorities).map(([priority, description]) => {
+    const matches = actions.filter(action => action.priority === priority);
+    return '<section class="priority-section"><div class="group-title"><h2><span class="priority-code ' +
+      priority.toLowerCase() + '">' + priority + '</span><span class="priority-description">' + e(description) +
+      '</span></h2>' + tag(matches.length) + '</div>' +
+      (matches.length ? actionRows(matches, { inNext: true }) : '') + '</section>';
+  }).join('');
+}
+
 function renderList(list) {
   const filtered = openActions(items('action').filter(action => actionInList(action, list, renderedToday)))
-    .filter(action => list !== 'next' || Object.entries(ui.filters).every(([key, value]) =>
-      !value || (key === 'context' ? action.contexts.includes(value) : action[key] === value)));
+    .filter(action => list !== 'next' || (
+      (!ui.planningFilter || action.tags?.includes(ui.planningFilter)) &&
+      Object.entries(ui.filters).every(([key, value]) =>
+        !value || (key === 'context' ? action.contexts.some(id => visibleCategoryId(id) === value) : action[key] === value))
+    ));
   const newButton = list === 'inbox' ? '' : cmd('edit', icon('add') + '<span class="button-label">Nuova azione</span>',
     kindAttr('action') + ' data-list="' + list + '" aria-label="Nuova azione"', 'secondary compact-icon');
   const filterCount = Object.values(ui.filters).filter(Boolean).length;
@@ -207,8 +258,8 @@ function renderList(list) {
         actionRows(actions, { inTickler: list === 'tickler', inWaiting: list === 'waiting' }) + '</section>';
     }).join('') : empty(list === 'tickler' ? 'Nessuna azione programmata nel Tickler.' : 'Nessuna azione in attesa.'));
   }
-  return top + (list === 'inbox' ? '<div class="inbox-tools">' + quickCapture() + showDone + '</div>' :
-    list === 'next' ? filters() : '') + actionRows(filtered);
+  if (list === 'next') return top + filters() + nextGroups(filtered);
+  return top + (list === 'inbox' ? '<div class="inbox-tools">' + quickCapture() + showDone + '</div>' : '') + actionRows(filtered);
 }
 
 function cards(records, kind, describe) {
@@ -378,14 +429,20 @@ function edit(kind, key, defaults = {}) {
     return;
   }
   const existing = dataOf(record);
-  const data = existing || { ...(kind === 'action' ? newAction() : blank[kind]), ...defaults };
+  const data = { ...(kind === 'action' ? newAction() : blank[kind]), ...(existing || defaults) };
   let fields;
   if (kind === 'action') {
     const entities = [...new Set(items('action').map(action => action.entity).filter(Boolean))].sort(collator.compare);
-    const contexts = items('category').filter(item => item.dimension === 'context' && (!item.archived || data.contexts.includes(item.id)));
+    const selectedContexts = new Set(data.contexts.map(visibleCategoryId));
+    const contexts = items('category').filter(item => item.dimension === 'context' && (!item.archived || selectedContexts.has(item.id)));
     fields = field('title', 'Azione', data.title, { required: true }) + note('notes', 'Note', data.notes) +
       '<div class="form-grid">' + picker('list', 'Lista', Object.entries(lists).map(([list, label]) => option(list, label, data.list)).join('')) +
-      reference('project', 'Progetto', 'project', data.project) + reference('goal', 'Goal diretto', 'goal', data.goal, 'Eredita dal progetto, se collegato') + '</div>' +
+      reference('project', 'Progetto', 'project', data.project) + reference('goal', 'Goal diretto', 'goal', data.goal, 'Nessun goal') + '</div>' +
+      '<div data-list-fields="next" class="form-grid">' + picker('priority', 'Priorità', priorityOptions(data.priority, true)) +
+      '<fieldset><legend>Tag</legend><div class="value-list">' +
+      Object.entries(planningTags).map(([key, label]) =>
+        '<label class="toggle"><input type="checkbox" name="tags" value="' + key + '"' +
+        (data.tags.includes(key) ? ' checked' : '') + '>' + label + '</label>').join('') + '</div></fieldset></div>' +
       '<div data-list-fields="tickler">' + field('ticklerOn', 'Data di ripresa', data.ticklerOn, { type: 'date' }) + '</div>' +
       '<div data-list-fields="waiting" class="form-grid">' +
       field('entity', 'Persona, team o fornitore', data.entity, { extra: 'list="entities"' }) +
@@ -393,7 +450,7 @@ function edit(kind, key, defaults = {}) {
       field('followUpOn', 'Data di sollecito', data.followUpOn, { type: 'date' }) + '</div>' +
       '<fieldset><legend>Contesto</legend><div class="value-list">' +
       contexts.map(item => '<label class="toggle"><input type="checkbox" name="contexts" value="' + e(item.id) + '"' +
-        (data.contexts.includes(item.id) ? ' checked' : '') + '>' + e(item.title) + '</label>').join('') + '</div></fieldset>' +
+        (selectedContexts.has(item.id) ? ' checked' : '') + '>' + e(item.title) + '</label>').join('') + '</div></fieldset>' +
       '<div class="form-grid">' + ['time', 'energy'].map(dimension =>
         picker(dimension, dimensions[dimension], selectOptions(categoryOptions(dimension, data[dimension]), data[dimension], 'Non specificato'))).join('') + '</div>';
   } else if (kind === 'project') {
@@ -432,10 +489,16 @@ function showActionFields(form) {
   const list = form.elements.list.value;
   form.querySelectorAll('[data-list-fields]').forEach(section => {
     section.hidden = section.dataset.listFields !== list;
-    for (const input of section.querySelectorAll('input')) input.disabled = section.hidden;
+    for (const input of section.querySelectorAll('input, select')) input.disabled = section.hidden;
   });
   form.elements.ticklerOn.required = list === 'tickler';
   form.elements.entity.required = list === 'waiting';
+  describeGoalInheritance(form);
+}
+
+function describeGoalInheritance(form) {
+  const goal = named('goal', items('project').find(item => item.id === form.elements.project.value)?.goal);
+  form.elements.goal.options[0].textContent = goal ? 'Eredita: ' + goal : 'Nessun goal';
 }
 
 function conflict(kind, key) {
@@ -444,6 +507,7 @@ function conflict(kind, key) {
   formSession = { kind, id: key, expected: headsKey(record), versions: record.versions };
   const names = {
     title: 'Titolo', notes: 'Note', list: 'Lista', contexts: 'Contesti', time: 'Tempo', energy: 'Energia',
+    priority: 'Priorità', tags: 'Tag',
     project: 'Progetto', goal: 'Goal', ticklerOn: 'Data di ripresa', entity: 'In attesa da',
     followUpOn: 'Sollecito', completedOn: 'Completamento', role: 'Ruolo', outcome: 'Risultato',
     cycle: 'Ciclo', why: 'Perché', baseline: 'Situazione attuale', measure: 'Misura', tactics: 'Azioni sotto controllo',
@@ -455,6 +519,7 @@ function conflict(kind, key) {
     new Set(record.versions.map(head => JSON.stringify(head.data?.[field]))).size > 1));
   function displayValue(field, value) {
     if (field === 'list') return lists[value];
+    if (field === 'tags') return value.map(key => planningTags[key]).join(', ');
     if (Array.isArray(value)) return value.map(id => named('category', id) || 'Valore non disponibile').join(', ');
     if (referent[field] && value) return named(referent[field], value) || 'Voce non disponibile';
     if (typeof value === 'boolean') return value ? 'Sì' : 'No';
@@ -489,13 +554,15 @@ async function handleEdit(form) {
   const values = new FormData(form);
   const data = { ...initial };
   for (const key of Object.keys(initial)) {
-    if (key === 'contexts' || key === 'dimension' || key === 'completedOn') continue;
+    if (key === 'contexts' || key === 'tags' || key === 'dimension' || key === 'completedOn') continue;
     if (key === 'archived') data.archived = values.has('archived');
     else if (values.has(key)) data[key] = values.get(key).trim();
   }
   if (kind === 'action') {
     const availableContexts = new Set([...form.querySelectorAll('[name=contexts]')].map(input => input.value));
-    data.contexts = [...new Set([...values.getAll('contexts'), ...initial.contexts.filter(id => !availableContexts.has(id))])].sort();
+    data.contexts = [...new Set([...values.getAll('contexts'), ...initial.contexts.filter(id =>
+      !availableContexts.has(visibleCategoryId(id)))])].sort();
+    if (data.list === 'next') data.tags = values.getAll('tags');
   }
   if (kind === 'cycle') {
     data.title = data.title.toUpperCase();
@@ -527,12 +594,35 @@ function go(section, id = '') {
   view.querySelector('h1')?.focus({ preventScroll: true });
   window.scrollTo(0, 0);
 }
-function download() {
-  const blob = new Blob([serialize(state)], { type: 'application/json' });
+function chooseExport() {
+  $('#dialog-content').innerHTML = '<div class="dialog-heading"><h2 id="dialog-title">Esporta JSON</h2>' +
+    cmd('cancel', '×', 'aria-label="Chiudi"', 'quiet close') + '</div>' +
+    '<form id="export-form"><fieldset><legend>Dati da includere</legend>' +
+    '<label class="toggle export-all"><input id="export-all" type="checkbox" checked>Backup completo</label>' +
+    '<div class="export-options">' + exportGroups.map(([label, kinds], index) =>
+      '<label class="toggle"><input name="export-group" type="checkbox" value="' + index + '" checked>' + e(label) + '</label>'
+    ).join('') + '</div></fieldset><p id="export-error" class="form-error" role="alert"></p>' +
+    '<div class="dialog-footer">' + cmd('cancel', 'Annulla', '', 'quiet') +
+    '<button class="primary">Scarica JSON</button></div></form>';
+  dialog.showModal();
+}
+
+async function changeAction(id, change, message = '') {
+  const record = get('action', id);
+  const data = dataOf(record);
+  if (!data || hasConflict(record)) throw new Error('L’azione è cambiata. Aggiorna la vista e riprova.');
+  await commit(changeFor(record, { ...data, ...change(data) }), message);
+}
+
+async function download(selection) {
+  const archive = await load(db);
+  const stamp = new Date().toISOString();
+  const blob = new Blob([serialize(archive, stamp, selection)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'gestione-personale-' + new Date().toISOString().replace(/[:.]/gu, '-') + '.json';
+  link.download = 'gestione-personale-' + (selection.length === exportGroups.flatMap(([, kinds]) => kinds).length ? '' : 'parziale-') +
+    stamp.replace(/[:.]/gu, '-') + '.json';
   document.body.append(link);
   link.click();
   link.remove();
@@ -558,15 +648,33 @@ async function runCommand(button) {
       break;
     }
     case 'cancel': dialog.close(); break;
-    case 'complete':
-    case 'promote': {
-      const record = get('action', id);
-      const data = dataOf(record);
-      if (!data || hasConflict(record)) return;
-      const change = command === 'promote' ? { list: 'next' } : { completedOn: data.completedOn ? '' : today() };
-      await commit(changeFor(record, { ...data, ...change }), command === 'promote' ? 'Azione aggiunta a Next Actions.' : '');
+    case 'planning-filter':
+      ui.planningFilter = button.dataset.tag;
+      render();
+      view.querySelector('[data-command="planning-filter"][aria-pressed="true"]')?.focus({ preventScroll: true });
+      break;
+    case 'unclassified':
+      ui.unclassified = !ui.unclassified;
+      render();
+      (view.querySelector('.review-priority') || view.querySelector('h1'))?.focus({ preventScroll: true });
+      break;
+    case 'planning-tag': {
+      const key = button.dataset.tag;
+      await changeAction(id, data => ({
+        tags: Object.keys(planningTags).filter(tag => tag === key ? !data.tags?.includes(tag) : data.tags?.includes(tag)),
+      }));
+      (view.querySelector('[data-command="planning-tag"][data-id="' + id + '"][data-tag="' + key + '"]') ||
+        view.querySelector('.planning-filter[aria-pressed="true"]'))?.focus({ preventScroll: true });
       break;
     }
+    case 'complete':
+      await changeAction(id, data => ({ completedOn: data.completedOn ? '' : today() }));
+      (view.querySelector('[data-command="complete"][data-id="' + id + '"]') ||
+        view.querySelector('#completed') || view.querySelector('h1'))?.focus({ preventScroll: true });
+      break;
+    case 'promote':
+      await changeAction(id, () => ({ list: 'next' }), 'Azione aggiunta a Next Actions.');
+      break;
     case 'delete':
       if (confirm('Eliminare questa azione? La cancellazione sarà propagata ai prossimi import.')) {
         await commit({ ...formSession, data: null }, 'Azione eliminata.');
@@ -578,7 +686,7 @@ async function runCommand(button) {
       if (record && !hasConflict(record)) await commit(changeFor(record, null), 'Azione rimossa dal piano.');
       break;
     }
-    case 'export': download(); break;
+    case 'export': chooseExport(); break;
     case 'import': $('#import-file').click(); break;
     case 'conflict': conflict(kind, id); break;
     case 'resolve': {
@@ -606,7 +714,7 @@ document.addEventListener('click', event => {
 });
 document.addEventListener('submit', event => {
   const form = event.target;
-  if (!['quick', 'edit-form', 'plan-form'].includes(form.id)) return;
+  if (!['quick', 'edit-form', 'plan-form', 'export-form'].includes(form.id)) return;
   event.preventDefault();
   const submit = form.querySelector('button:not([type=button])');
   if (submit?.disabled) return;
@@ -618,6 +726,14 @@ document.addEventListener('submit', event => {
       return;
     }
     const values = new FormData(form);
+    if (form.id === 'export-form') {
+      $('#export-error').textContent = '';
+      const selection = values.getAll('export-group').flatMap(index => exportGroups[Number(index)][1]);
+      if (!selection.length) throw new Error('Seleziona almeno un tipo di dati da esportare.');
+      await download(selection);
+      dialog.close();
+      return;
+    }
     if (form.id === 'quick') {
       const title = values.get('title').trim();
       if (!title) throw new Error('Scrivi un titolo per la nuova azione.');
@@ -634,17 +750,37 @@ document.addEventListener('submit', event => {
   };
   run().catch(error => {
     if (form.id === 'edit-form' && $('#form-error')) $('#form-error').textContent = error.message;
+    else if (form.id === 'export-form' && $('#export-error')) $('#export-error').textContent = error.message;
     else report(error);
   }).finally(() => { if (submit) submit.disabled = false; });
 });
 document.addEventListener('change', event => {
   const element = event.target;
+  if (element.form?.id === 'export-form') {
+    const all = $('#export-all');
+    const boxes = [...element.form.querySelectorAll('[name="export-group"]')];
+    if (element === all) boxes.forEach(box => { box.checked = all.checked; });
+    const checked = boxes.filter(box => box.checked).length;
+    all.checked = checked === boxes.length;
+    all.indeterminate = checked > 0 && !all.checked;
+    return;
+  }
+  if (element.dataset.actionPriority) {
+    const id = element.dataset.actionPriority;
+    element.disabled = true;
+    changeAction(id, () => ({ priority: element.value }))
+      .then(() => (view.querySelector('[data-action-priority="' + id + '"]') ||
+        view.querySelector('.review-priority') || view.querySelector('h1'))?.focus({ preventScroll: true }))
+      .catch(error => { render(); report(error); });
+    return;
+  }
   if (element.id === 'completed') ui.completed = element.checked;
   else if (element.id === 'archived') ui.archived = element.checked;
   else if (element.id === 'cycle-select') { ui.cycle = element.value; ui.week = 0; }
   else if (element.id === 'week-select') ui.week = Number(element.value);
   else if (element.dataset.filter) ui.filters[element.dataset.filter] = element.value;
   else if (element.form?.id === 'edit-form' && element.name === 'list') { showActionFields(element.form); return; }
+  else if (element.form?.id === 'edit-form' && element.name === 'project') { describeGoalInheritance(element.form); return; }
   else if (element.form?.id === 'edit-form' && element.name === 'start' && formSession.kind === 'cycle') {
     if (element.value && !element.form.elements.end.value && !/^e/iu.test(element.form.elements.title.value)) {
       element.form.elements.end.value = shiftDay(element.value, 83);
