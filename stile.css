@@ -89,12 +89,12 @@ h3 { font-size: 1rem; }
 .back { padding-left: 0; margin-top: 1rem; }
 .back + .heading { margin-top: .5rem; }
 .danger { color: #922f25; background: #fbeae2; }
-input:not([type=checkbox],[type=file]), textarea, select {
+input:not([type=checkbox],[type=radio],[type=file]), textarea, select {
   min-width: 0; max-width: 100%; padding: .56rem .66rem; color: var(--ink);
   background: var(--paper); border: 1px solid #cbd6e5; border-radius: .46rem;
 }
 textarea { width: 100%; resize: vertical; }
-input[type=checkbox] { accent-color: var(--accent); width: 1rem; height: 1rem; margin: 0; }
+input:is([type=checkbox],[type=radio]) { accent-color: var(--accent); width: 1rem; height: 1rem; margin: 0; }
 .toggle { display: inline-flex; gap: .4rem; align-items: center; font-size: .84rem; color: var(--muted); cursor: pointer; }
 .inbox-tools { display: flex; align-items: center; gap: .75rem; margin-bottom: .95rem; }
 .inbox-tools > .toggle { flex-shrink: 0; }
@@ -218,6 +218,7 @@ legend { font-size: .86rem; font-weight: 640; }
 .export-all { display: flex; font-weight: 720; margin-bottom: .48rem; }
 .export-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .28rem .65rem; }
 #export-form { display: grid; gap: .65rem; }
+#export-selection:disabled { display: none; }
 @media (max-width: 760px) {
   .shell { display: block; }
   .sidebar { display: none; }

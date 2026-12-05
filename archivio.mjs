@@ -1,4 +1,7 @@
-import { addDefaultContexts, headsKey, initialRecords, mergeRecords, recordKey, recordKinds, revised } from './modello.mjs';
+import {
+  addDefaultContexts, headsKey, initialRecords, mergeRecords, normalizeActionDefaults, recordKey, recordKinds,
+  revised, revisionClock,
+} from './modello.mjs';
 
 export function openArchive() {
   return new Promise((resolve, reject) => {
@@ -19,12 +22,16 @@ function update(db, callback) {
     let failure;
     request.onsuccess = () => {
       try {
-        result = callback(request.result ?? {
+        const stored = request.result ?? {
           device: crypto.randomUUID(), archiveIds: [crypto.randomUUID()],
           pristine: true, records: initialRecords(),
-        });
-        const records = addDefaultContexts(result.records);
-        if (records !== result.records) result = { ...result, records };
+        };
+        const migrated = normalizeActionDefaults(stored.records);
+        result = callback(migrated === stored.records ? stored : { ...stored, records: migrated });
+        if (!result.suppressDefaultContexts) {
+          const records = addDefaultContexts(result.records);
+          if (records !== result.records) result = { ...result, records };
+        }
         storage.put(result, 'archive');
       } catch (error) {
         failure = error;
@@ -45,7 +52,9 @@ export function save(db, { kind, id, data, expected }) {
     if (headsKey(current) !== expected) {
       throw new Error('Questa voce è cambiata in un’altra scheda. Riaprila per riprovare.');
     }
-    const change = revised(current, kind, id, data, state.device);
+    const removed = state.transferred?.[key];
+    const ancestry = removed ? { versions: [...(current?.versions ?? []), removed] } : current;
+    const change = revised(ancestry, kind, id, data, state.device);
     return { ...state, pristine: false, records: mergeRecords(state.records, [change]) };
   });
 }
@@ -59,10 +68,40 @@ export function importArchive(db, file, allowForeign) {
       throw error;
     }
     const isFullBackup = recordKinds.every(kind => file.includedKinds.includes(kind));
+    const incoming = file.records.map(record => {
+      const tombstones = state.transferred?.[recordKey(record)]?.tombstones;
+      return tombstones?.length ? mergeRecords([{ ...record, versions: tombstones }], [record])[0] : record;
+    });
     return {
       ...state, pristine: false,
       archiveIds: [...new Set([...(state.pristine ? [] : state.archiveIds), ...file.archiveIds])].sort(),
-      records: mergeRecords(state.pristine && isFullBackup ? [] : state.records, file.records),
+      records: mergeRecords(state.pristine && isFullBackup ? [] : state.records, incoming),
     };
   });
+}
+
+export async function removeExported(db, snapshot) {
+  const exported = new Map(snapshot.records.map(record => [recordKey(record), headsKey(record)]));
+  let removed = 0;
+  const state = await update(db, state => {
+    const transferred = { ...state.transferred };
+    let suppressDefaultContexts = state.suppressDefaultContexts;
+    const records = state.records.filter(record => {
+      const key = recordKey(record);
+      if (exported.get(key) !== headsKey(record)) return true;
+
+      const previous = transferred[key];
+      const versions = [...(previous?.tombstones ?? []), ...record.versions.filter(head => head.data === null)];
+      // I dati vengono rimossi. I contatori e le cancellazioni pregresse preservano la storia delle revisioni.
+      transferred[key] = {
+        clock: revisionClock(previous ? [...record.versions, previous] : record.versions),
+        tombstones: versions.length ? mergeRecords([], [{ ...record, versions }])[0].versions : [],
+      };
+      if (record.kind === 'category') suppressDefaultContexts = true;
+      removed += 1;
+      return false;
+    });
+    return removed ? { ...state, pristine: false, records, transferred, suppressDefaultContexts } : state;
+  });
+  return { state, removed };
 }

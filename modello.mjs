@@ -190,6 +190,25 @@ function validateDomain(entry) {
   }
 }
 
+export function normalizeActionDefaults(records) {
+  let migrated = false;
+  const updated = records.map(record => {
+    if (record?.kind !== 'action' || !Array.isArray(record.versions)) return record;
+    let changed = false;
+    const versions = record.versions.map(head => {
+      const data = head?.data;
+      if (!data || typeof data !== 'object' || Array.isArray(data)) return head;
+      if (Object.hasOwn(data, 'priority') && Object.hasOwn(data, 'tags')) return head;
+      changed = true;
+      return { ...head, data: { priority: '', tags: [], ...data } };
+    });
+    if (!changed) return record;
+    migrated = true;
+    return { ...record, versions };
+  });
+  return migrated ? updated : records;
+}
+
 export function parseBackup(source) {
   const file = JSON.parse(source);
   if (file?.format === 'gestione-personale') {
@@ -199,6 +218,7 @@ export function parseBackup(source) {
     } else if (file.schemaVersion !== version) {
       throw new Error('Versione del JSON non supportata.');
     }
+    if (Array.isArray(file.records)) file.records = normalizeActionDefaults(file.records);
   }
   check(backup, file, 'archivio');
   const keys = new Set();
@@ -241,13 +261,18 @@ export function mergeRecords(local, incoming) {
   return [...byKey.values()].sort((a, b) => recordKey(a).localeCompare(recordKey(b)));
 }
 
-export function revised(record, kind, key, data, device, modifiedAt = new Date().toISOString()) {
+export function revisionClock(heads) {
   const ancestry = {};
-  for (const head of record?.versions ?? []) {
+  for (const head of heads) {
     for (const [replica, count] of Object.entries(head.clock)) {
       ancestry[replica] = Math.max(ancestry[replica] ?? 0, count);
     }
   }
+  return ancestry;
+}
+
+export function revised(record, kind, key, data, device, modifiedAt = new Date().toISOString()) {
+  const ancestry = revisionClock(record?.versions ?? []);
   ancestry[device] = (ancestry[device] ?? 0) + 1;
   const entry = { kind, id: key, versions: [sortedObject({ clock: ancestry, modifiedAt, data })] };
   check(recordSchemas[Object.keys(payloads).indexOf(kind)], entry, 'record');
@@ -329,14 +354,24 @@ export function compareCategory(a, b, byTitle) {
   return byTitle(a, b) || a.id.localeCompare(b.id);
 }
 
-export function serialize(state, exportedAt = new Date().toISOString(), includedKinds = recordKinds) {
+export function exportSnapshot(state, exportedAt = new Date().toISOString(), includedKinds = recordKinds, inboxOnly = false) {
   const selection = recordKinds.filter(kind => includedKinds.includes(kind));
-  if (!selection.length) throw new Error('Seleziona almeno un tipo di dati da esportare.');
-  return JSON.stringify({
+  if (!inboxOnly && !selection.length) throw new Error('Seleziona almeno un tipo di dati da esportare.');
+  const records = state.records.filter(record => {
+    if (!inboxOnly) return selection.includes(record.kind);
+    if (record.kind !== 'action') return false;
+    const action = dataOf(record);
+    return action?.list === 'inbox' && !action.completedOn && !hasConflict(record);
+  });
+  return {
     format: 'gestione-personale', schemaVersion: version, exportedAt,
-    archiveIds: [...state.archiveIds].sort(), includedKinds: selection,
-    records: mergeRecords([], state.records.filter(record => selection.includes(record.kind))),
-  }, null, 2);
+    archiveIds: [...state.archiveIds].sort(), includedKinds: inboxOnly ? ['action'] : selection,
+    records: mergeRecords([], records),
+  };
+}
+
+export function serialize(state, exportedAt, includedKinds) {
+  return JSON.stringify(exportSnapshot(state, exportedAt, includedKinds), null, 2);
 }
 
 export function collect(records, kind) {

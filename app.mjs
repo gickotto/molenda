@@ -1,9 +1,9 @@
 import {
-  actionInList, collect, compareCategory, contextAliases, dataOf, dimensions, displayDate, effectiveGoal, exportGroups, groupActions, hasConflict,
-  headsKey, lists, newAction, newCategoryId, parseBackup, planningId, planningTags, priorities, projectNext, serialize, shiftDay,
+  actionInList, collect, compareCategory, contextAliases, dataOf, dimensions, displayDate, effectiveGoal, exportGroups, exportSnapshot, groupActions, hasConflict,
+  headsKey, lists, newAction, newCategoryId, parseBackup, planningId, planningTags, priorities, projectNext, recordKinds, shiftDay,
   today, visionId, weekCount, weekRange,
 } from './modello.mjs';
-import { importArchive, load, openArchive, save } from './archivio.mjs';
+import { importArchive, load, openArchive, removeExported, save } from './archivio.mjs';
 
 const $ = selector => document.querySelector(selector);
 const view = $('#view');
@@ -58,6 +58,7 @@ let state;
 let model;
 let categoryAliases = new Map();
 let formSession;
+let pendingTransfer;
 let feedbackTimer;
 let renderedToday;
 const channel = 'BroadcastChannel' in window ? new BroadcastChannel('gestione-personale:' + new URL('.', location.href).pathname) : null;
@@ -597,14 +598,32 @@ function go(section, id = '') {
 function chooseExport() {
   $('#dialog-content').innerHTML = '<div class="dialog-heading"><h2 id="dialog-title">Esporta JSON</h2>' +
     cmd('cancel', '×', 'aria-label="Chiudi"', 'quiet close') + '</div>' +
-    '<form id="export-form"><fieldset><legend>Dati da includere</legend>' +
+    '<form id="export-form"><fieldset><legend>Modalità</legend><div class="value-list">' +
+    '<label class="toggle"><input type="radio" name="export-mode" value="selection" checked>Per tipo di dato</label>' +
+    '<label class="toggle"><input type="radio" name="export-mode" value="inbox">Solo Inbox</label></div></fieldset>' +
+    '<fieldset id="export-selection"><legend>Dati da includere</legend>' +
     '<label class="toggle export-all"><input id="export-all" type="checkbox" checked>Backup completo</label>' +
     '<div class="export-options">' + exportGroups.map(([label, kinds], index) =>
       '<label class="toggle"><input name="export-group" type="checkbox" value="' + index + '" checked>' + e(label) + '</label>'
-    ).join('') + '</div></fieldset><p id="export-error" class="form-error" role="alert"></p>' +
+    ).join('') + '</div></fieldset>' +
+    '<label class="toggle"><input name="remove-exported" type="checkbox">Rimuovi da questo dispositivo dopo l’esportazione</label>' +
+    '<p id="export-error" class="form-error" role="alert"></p>' +
     '<div class="dialog-footer">' + cmd('cancel', 'Annulla', '', 'quiet') +
     '<button class="primary">Scarica JSON</button></div></form>';
   dialog.showModal();
+}
+
+function confirmTransfer(snapshot, filename) {
+  pendingTransfer = snapshot;
+  const count = snapshot.records.length;
+  const summary = count === 1 ? '1 voce esportata' : count + ' voci esportate';
+  $('#dialog-content').innerHTML = '<div class="dialog-heading"><h2 id="dialog-title">Rimuovi le voci esportate?</h2>' +
+    cmd('cancel', '×', 'aria-label="Chiudi"', 'quiet close') + '</div>' +
+    '<p>Verifica di aver salvato <strong>' + e(filename) + '</strong> (' + summary + ').</p>' +
+    '<p>La rimozione vale solo per questo dispositivo. Le voci modificate dopo l’esportazione restano qui.</p>' +
+    '<div class="dialog-footer">' + cmd('cancel', 'Mantieni le voci', '', 'secondary') +
+    cmd('remove-exported', 'Rimuovi da qui', '', 'danger') + '</div>';
+  $('#dialog-content .dialog-footer [data-command="cancel"]').focus();
 }
 
 async function changeAction(id, change, message = '') {
@@ -614,19 +633,27 @@ async function changeAction(id, change, message = '') {
   await commit(changeFor(record, { ...data, ...change(data) }), message);
 }
 
-async function download(selection) {
+async function downloadExport(form, values) {
+  const inboxOnly = values.get('export-mode') === 'inbox';
+  const selection = values.getAll('export-group').flatMap(index => exportGroups[Number(index)][1]);
   const archive = await load(db);
+  if (!form.isConnected || !dialog.open) return;
   const stamp = new Date().toISOString();
-  const blob = new Blob([serialize(archive, stamp, selection)], { type: 'application/json' });
+  const snapshot = exportSnapshot(archive, stamp, selection, inboxOnly);
+  if (inboxOnly && !snapshot.records.length) throw new Error('Non ci sono azioni aperte da esportare in Inbox.');
+  const label = inboxOnly ? 'inbox-' : selection.length === recordKinds.length ? '' : 'parziale-';
+  const filename = 'gestione-personale-' + label + stamp.replace(/[:.]/gu, '-') + '.json';
+  const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'gestione-personale-' + (selection.length === exportGroups.flatMap(([, kinds]) => kinds).length ? '' : 'parziale-') +
-    stamp.replace(/[:.]/gu, '-') + '.json';
+  link.download = filename;
   document.body.append(link);
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 30000);
+  if (values.has('remove-exported') && snapshot.records.length) confirmTransfer(snapshot, filename);
+  else dialog.close();
 }
 async function runCommand(button) {
   const { command, id, kind, project = '', goal = '', list = 'inbox', cycle = '', dimension = 'context' } = button.dataset;
@@ -687,6 +714,18 @@ async function runCommand(button) {
       break;
     }
     case 'export': chooseExport(); break;
+    case 'remove-exported': {
+      const snapshot = pendingTransfer;
+      if (!snapshot) return;
+      const { state: updated, removed } = await removeExported(db, snapshot);
+      state = updated;
+      if (removed) channel?.postMessage('changed');
+      if (dialog.open) dialog.close();
+      render();
+      const summary = removed === 1 ? '1 voce rimossa da questo dispositivo.' : removed + ' voci rimosse da questo dispositivo.';
+      notify(summary + (removed < snapshot.records.length ? ' Le altre voci sono cambiate o erano già state rimosse.' : ''));
+      break;
+    }
     case 'import': $('#import-file').click(); break;
     case 'conflict': conflict(kind, id); break;
     case 'resolve': {
@@ -712,6 +751,7 @@ document.addEventListener('click', event => {
   button.disabled = true;
   runCommand(button).catch(report).finally(() => { button.disabled = false; });
 });
+dialog.addEventListener('close', () => { if (!dialog.open) pendingTransfer = undefined; });
 document.addEventListener('submit', event => {
   const form = event.target;
   if (!['quick', 'edit-form', 'plan-form', 'export-form'].includes(form.id)) return;
@@ -728,10 +768,7 @@ document.addEventListener('submit', event => {
     const values = new FormData(form);
     if (form.id === 'export-form') {
       $('#export-error').textContent = '';
-      const selection = values.getAll('export-group').flatMap(index => exportGroups[Number(index)][1]);
-      if (!selection.length) throw new Error('Seleziona almeno un tipo di dati da esportare.');
-      await download(selection);
-      dialog.close();
+      await downloadExport(form, values);
       return;
     }
     if (form.id === 'quick') {
@@ -757,6 +794,10 @@ document.addEventListener('submit', event => {
 document.addEventListener('change', event => {
   const element = event.target;
   if (element.form?.id === 'export-form') {
+    if (element.name === 'export-mode') {
+      $('#export-selection').disabled = element.value === 'inbox';
+      return;
+    }
     const all = $('#export-all');
     const boxes = [...element.form.querySelectorAll('[name="export-group"]')];
     if (element === all) boxes.forEach(box => { box.checked = all.checked; });
