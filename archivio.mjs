@@ -1,5 +1,5 @@
 import {
-  addDefaultContexts, headsKey, initialRecords, mergeRecords, normalizeActionDefaults, recordKey, recordKinds,
+  addDefaultContexts, headsKey, initialRecords, mergeRecords, normalizeRecordDefaults, recordKey, recordKinds,
   revised, revisionClock,
 } from './modello.mjs';
 
@@ -26,7 +26,7 @@ function update(db, callback) {
           device: crypto.randomUUID(), archiveIds: [crypto.randomUUID()],
           pristine: true, records: initialRecords(),
         };
-        const migrated = normalizeActionDefaults(stored.records);
+        const migrated = normalizeRecordDefaults(stored.records);
         result = callback(migrated === stored.records ? stored : { ...stored, records: migrated });
         if (!result.suppressDefaultContexts) {
           const records = addDefaultContexts(result.records);

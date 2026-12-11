@@ -1,4 +1,4 @@
-export const version = 2;
+export const version = 3;
 export const lists = {
   inbox: 'Inbox', next: 'Next Actions', tickler: 'Tickler',
   waiting: 'Waiting For', someday: 'Someday',
@@ -43,7 +43,10 @@ const payloads = {
     project: optionalId, goal: optionalId, ticklerOn: optionalDate, entity: short,
     followUpOn: optionalDate, completedOn: optionalDate,
   }),
-  project: object({ title, outcome: memo, role: optionalId, goal: optionalId, archived: flag }),
+  project: object({
+    title, outcome: memo, role: optionalId, goal: optionalId, archived: flag,
+    checklist: array(object({ id, title, done: flag })),
+  }),
   role: object({ title, description: memo, archived: flag }),
   goal: object({
     title, cycle: id, role: optionalId, why: memo, baseline: memo, outcome: memo,
@@ -181,6 +184,9 @@ export const planningId = (cycle, weekNumber, action) => 'plan:' + cycle + ':' +
 function validateDomain(entry) {
   for (const { data } of entry.versions) {
     if (!data) continue;
+    if (entry.kind === 'project' && new Set(data.checklist.map(step => step.id)).size !== data.checklist.length) {
+      throw new Error('La checklist contiene identificativi duplicati.');
+    }
     if (entry.kind === 'cycle' && data.start > data.end) {
       throw new Error('Le date del ciclo non sono valide.');
     }
@@ -190,14 +196,19 @@ function validateDomain(entry) {
   }
 }
 
-export function normalizeActionDefaults(records) {
+export function normalizeRecordDefaults(records) {
   let migrated = false;
   const updated = records.map(record => {
-    if (record?.kind !== 'action' || !Array.isArray(record.versions)) return record;
+    if (!['action', 'project'].includes(record?.kind) || !Array.isArray(record.versions)) return record;
     let changed = false;
     const versions = record.versions.map(head => {
       const data = head?.data;
       if (!data || typeof data !== 'object' || Array.isArray(data)) return head;
+      if (record.kind === 'project') {
+        if (Object.hasOwn(data, 'checklist')) return head;
+        changed = true;
+        return { ...head, data: { ...data, checklist: [] } };
+      }
       if (Object.hasOwn(data, 'priority') && Object.hasOwn(data, 'tags')) return head;
       changed = true;
       return { ...head, data: { priority: '', tags: [], ...data } };
@@ -215,10 +226,12 @@ export function parseBackup(source) {
     if (file.schemaVersion === 1 && !Object.hasOwn(file, 'includedKinds')) {
       file.schemaVersion = version;
       file.includedKinds = [...recordKinds];
+    } else if (file.schemaVersion === 2) {
+      file.schemaVersion = version;
     } else if (file.schemaVersion !== version) {
       throw new Error('Versione del JSON non supportata.');
     }
-    if (Array.isArray(file.records)) file.records = normalizeActionDefaults(file.records);
+    if (Array.isArray(file.records)) file.records = normalizeRecordDefaults(file.records);
   }
   check(backup, file, 'archivio');
   const keys = new Set();

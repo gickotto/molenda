@@ -1,10 +1,10 @@
-# Gestione personale 1.3
+# Gestione personale 1.4
 
 Una PWA per GTD e pianificazione in cicli di 12 settimane. Il pacchetto contiene i file pronti da pubblicare. GitHub Pages serve l’app via HTTPS. Azioni, progetti, ruoli e goal sono salvati in IndexedDB nel browser di ciascun dispositivo. Il trasferimento dei dati avviene importando ed esportando un file JSON.
 
 ## Pubblicazione su GitHub Pages
 
-1. Estrai `GestionePersonale_PWA_1.3.zip`. Entra nella cartella `gestione-personale`, dove trovi `index.html`.
+1. Estrai `GestionePersonale_PWA_1.4.zip`. Entra nella cartella `gestione-personale`, dove trovi `index.html`.
 2. Su GitHub crea un repository pubblico, per esempio `gestione-personale`. Dalla scheda **Code** scegli **Add file → Upload files**. Carica i file **dentro** la cartella estratta, così `index.html` sarà alla radice del repository. Carica anche `.nojekyll`; se il file nascosto non compare nel selettore, puoi crearlo in GitHub tramite **Add file → Create new file**.
 3. Conferma il commit sul branch `main`. Apri **Settings → Pages**. Sotto **Build and deployment**, seleziona **Deploy from a branch**, scegli `main` e `/(root)`, quindi **Save**.
 4. Attendi che GitHub mostri l’indirizzo pubblicato in **Settings → Pages**. Con il nome di esempio sarà `https://TUO-UTENTE.github.io/gestione-personale/`. Usa l’indirizzo HTTPS.
@@ -18,6 +18,7 @@ La pubblicazione standard su GitHub Pages è accessibile pubblicamente. Carica i
 
 - **Inbox.** Scrivi solo il titolo per la cattura rapida. Riapri la voce per chiarirla, assegnarle contesti, tempo ed energia e scegliere la lista.
 - **Projects.** Crea un progetto e aggiungi azioni dal dettaglio oppure collegale modificando un’azione esistente. **Rendi next action** la rende visibile anche in **Next Actions**. I progetti attivi privi di azioni aperte in **Next Actions** vengono evidenziati.
+- **Checklist.** Nel dettaglio del progetto, sotto le azioni, scegli **+ Aggiungi step** e scrivi uno step per riga. Puoi modificarli toccando il titolo, riordinarli con le frecce, spuntarli o riaprirli. **Crea next action** apre il normale modulo di una nuova azione già collegata al progetto, con titolo precompilato; puoi cambiarlo prima di salvare. Gli step restano indipendenti: la creazione o il completamento di una next action non spunta automaticamente lo step. Dopo avere completato una voce in Next Actions, **Apri progetto e checklist** permette di tornare alla pianificazione.
 - **Tickler.** Imposta la data di ripresa. Le azioni sono raggruppate per settimana, da lunedì a domenica. Quando arriva la data, la voce è disponibile anche in Inbox finché la chiarisci, la riprogrammi o la completi.
 - **Waiting For.** Indica la persona, il team o il fornitore da cui aspetti qualcosa. Le voci con lo stesso nome, a prescindere da maiuscole e spazi ripetuti, sono raccolte sotto la stessa entità. Puoi registrare una data di sollecito.
 - **Next Actions.** Assegna una priorità P1, P2, P3 o P4 dalla riga o dal dettaglio dell’azione. Le sezioni seguono importanza e urgenza. Apri **Da classificare** per assegnare una priorità alle azioni che ne sono prive.
@@ -51,10 +52,10 @@ Il JSON è leggibile e non è cifrato. IndexedDB è legato al profilo del browse
 
 Per provarla senza GitHub su Linux, dalla cartella estratta avvia `python3 -m http.server 8000 --bind 127.0.0.1` e apri [http://localhost:8000/](http://localhost:8000/).
 
-Per aggiornare alla 1.3, pubblica i file della cartella estratta nella sorgente già configurata per il tuo sito GitHub Pages. Mantieni lo stesso indirizzo per accedere all’archivio IndexedDB esistente. Dopo il deploy, apri l’app con connessione, chiudi tutte le schede e le finestre dell’app, poi riaprila per attivare la nuova cache offline.
+Per aggiornare alla 1.4, pubblica i file della cartella estratta nella sorgente già configurata per il tuo sito GitHub Pages. Mantieni lo stesso indirizzo per accedere all’archivio IndexedDB esistente. Dopo il deploy, apri l’app con connessione, chiudi tutte le schede e le finestre dell’app, poi riaprila per attivare la nuova cache offline.
 
 ## Formato JSON
 
-Il pacchetto include `archivio.schema.json` (JSON Schema Draft 2020-12) e `archivio.esempio.json` (archivio vuoto con le categorie iniziali). La 1.3 scambia file in formato JSON 2 con la 1.2 e importa anche i backup in formato 1. Il formato JSON 2 contiene gli ID degli archivi uniti, l’elenco `includedKinds` delle raccolte incluse e le revisioni dei record. Ogni revisione conserva un contatore per dispositivo, così l’unione distingue le modifiche successive da quelle concorrenti senza usare l’orologio come criterio di scelta. L’eliminazione ordinaria di una voce è rappresentata da una revisione con `data: null`, che permette di propagare l’eliminazione. Le date di ripresa, scadenza e completamento sono date di calendario `AAAA-MM-GG`. Gli orari tecnici delle revisioni sono in UTC.
+Il pacchetto include `archivio.schema.json` (JSON Schema Draft 2020-12) e `archivio.esempio.json` (archivio vuoto con le categorie iniziali). La 1.4 esporta nel formato JSON 3 e importa anche i backup in formato 1 e 2 (i progetti esistenti ricevono una checklist vuota). Non importare gli export 3 in applicazioni precedenti: aggiornare prima tutti i dispositivi. La checklist è parte del record progetto e viene inclusa nell’export Progetti; modifiche concorrenti allo stesso progetto sono gestite come conflitti, come prima. Il formato JSON 3 contiene gli ID degli archivi uniti, l’elenco `includedKinds` delle raccolte incluse e le revisioni dei record. Ogni revisione conserva un contatore per dispositivo, così l’unione distingue le modifiche successive da quelle concorrenti senza usare l’orologio come criterio di scelta. L’eliminazione ordinaria di una voce è rappresentata da una revisione con `data: null`, che permette di propagare l’eliminazione. Le date di ripresa, scadenza e completamento sono date di calendario `AAAA-MM-GG`. Gli orari tecnici delle revisioni sono in UTC.
 
 Oltre allo schema, l’import controlla l’unicità di ogni coppia tipo/ID, la coerenza degli ID del piano, le date effettive e che siano presenti solo le revisioni correnti di ogni record. Eventuali collegamenti a record eliminati o in conflitto restano nell’archivio per conservare la relazione originaria.

@@ -298,3 +298,28 @@ legend { font-size: .86rem; font-weight: 640; }
   .promote { margin-left: 3.1rem; }
   .plan-row { flex-wrap: wrap; }
 }
+
+/* Checklist di progetto 1.4 */
+.checklist-help { margin: 0 0 .7rem; font-size: .86rem; line-height: 1.5; }
+.checklist-step { display: flex; align-items: center; gap: .55rem; padding: .42rem .65rem .42rem .25rem; }
+.checklist-step + .checklist-step { border-top: 1px solid var(--edge); }
+.step-square { width: 1.2rem; height: 1.2rem; display: grid; place-items: center; border: 1.5px solid #8296b2; border-radius: .28rem; }
+.checklist-step.done .step-square { color: var(--accent); background: var(--selection); border-color: var(--accent); }
+.checklist-body { flex: 1; min-width: 0; }
+.checklist-body .action-title { font-weight: 550; }
+.checklist-controls { display: flex; gap: .15rem; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.checklist-controls button { font-size: .78rem; }
+.checklist-controls .step-move { min-width: 2rem; padding: .48rem .35rem; font-size: 1rem; }
+.checklist-controls .step-move:disabled { cursor: default; opacity: .25; }
+.project-link { border: 0; color: var(--accent); }
+.project-link:hover { text-decoration: underline; background: var(--selection); }
+#checklist-form { display: grid; gap: .8rem; }
+#checklist-form label { display: grid; gap: .3rem; font-size: .86rem; font-weight: 640; }
+#checklist-form input, #checklist-form textarea { font-size: 1rem; }
+.checklist-review { display: flex; align-items: center; flex-wrap: wrap; gap: .25rem; }
+.checklist-review [data-command="checklist-dismiss"] { margin-left: auto; }
+@media (max-width: 600px) {
+  .checklist-step { display: grid; grid-template-columns: 2.75rem minmax(0, 1fr); column-gap: .4rem; row-gap: 0; }
+  .checklist-controls { grid-column: 2; justify-content: flex-start; padding-bottom: .2rem; }
+  .checklist-controls .step-move { min-height: 2.25rem; }
+}

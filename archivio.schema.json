@@ -7,7 +7,7 @@
       "const": "gestione-personale"
     },
     "schemaVersion": {
-      "const": 2
+      "const": 3
     },
     "exportedAt": {
       "type": "string",
@@ -363,6 +363,33 @@
                             },
                             "archived": {
                               "type": "boolean"
+                            },
+                            "checklist": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+                                  },
+                                  "title": {
+                                    "type": "string",
+                                    "maxLength": 180,
+                                    "minLength": 1,
+                                    "pattern": "\\S"
+                                  },
+                                  "done": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "title",
+                                  "done"
+                                ],
+                                "additionalProperties": false
+                              }
                             }
                           },
                           "required": [
@@ -370,7 +397,8 @@
                             "outcome",
                             "role",
                             "goal",
-                            "archived"
+                            "archived",
+                            "checklist"
                           ],
                           "additionalProperties": false
                         },

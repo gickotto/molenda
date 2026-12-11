@@ -45,7 +45,7 @@ const labels = {
   cycle: 'Ciclo', category: 'Valore', vision: 'Vision & Purpose', plan: 'Impegno settimanale',
 };
 const blank = {
-  project: { title: '', outcome: '', role: '', goal: '', archived: false },
+  project: { title: '', outcome: '', role: '', goal: '', archived: false, checklist: [] },
   role: { title: '', description: '', archived: false },
   goal: { title: '', cycle: '', role: '', why: '', baseline: '', outcome: '', measure: '', tactics: '', progress: '', archived: false },
   cycle: { title: '', start: '', end: '' },
@@ -61,6 +61,7 @@ let formSession;
 let pendingTransfer;
 let feedbackTimer;
 let renderedToday;
+let completedProject = '';
 const channel = 'BroadcastChannel' in window ? new BroadcastChannel('gestione-personale:' + new URL('.', location.href).pathname) : null;
 
 function escape(value) {
@@ -129,7 +130,10 @@ function render() {
   else if (ui.section === 'vision') html = renderVision();
   else if (ui.section === 'settings') html = renderSettings();
   else html = renderArchive(conflicts);
-  view.innerHTML = html;
+  const lastProject = ui.section === 'next' && items('project').find(item => item.id === completedProject && !item.archived);
+  view.innerHTML = (lastProject ? '<div class="notice checklist-review">Next action completata · ' +
+    e(lastProject.title) + cmd('related', 'Apri progetto e checklist', 'data-section="projects" ' + idAttr(lastProject.id), 'quiet') +
+    cmd('checklist-dismiss', '×', 'aria-label="Chiudi suggerimento"', 'quiet') + '</div>' : '') + html;
 }
 
 function heading(title, description = '', controls = '', parent = '') {
@@ -183,7 +187,8 @@ function row(action, { inProject = false, inTickler = false, inWaiting = false, 
       ' title="' + (action.completedOn ? 'Riapri azione' : 'Completa azione') + '" aria-label="' +
       e((action.completedOn ? 'Riapri ' : 'Completa ') + action.title) + '"', 'check') +
     '<div class="action-body">' + cmd('edit', e(action.title), kindAttr('action') + ' ' + idAttr(id), 'action-title') +
-    '<div class="row-tags">' + source + review + [...categories, project, goal].filter(Boolean).map(text => tag(text)).join('') + '</div>' +
+    '<div class="row-tags">' + source + review + [...categories, goal].filter(Boolean).map(text => tag(text)).join('') +
+    (project ? cmd('related', e(project), 'data-section="projects" ' + idAttr(action.project), 'tag project-link') : '') + '</div>' +
     (dates.length ? '<div class="row-date">' + dates.map(e).join(' · ') + '</div>' : '') + '</div>' +
     (inNext ? planningControls(action) : '') +
     (inProject && !action.completedOn && action.list !== 'next'
@@ -297,7 +302,30 @@ function renderProjects() {
     (!project.archived && !next.length ? '<div class="notice">Questo progetto è senza next action.</div>' : '') +
     detailFields([['Risultato atteso', project.outcome], ['Ruolo', named('role', project.role)], ['Goal', named('goal', project.goal)]]) +
     '<div class="group-title spaced"><h2>Azioni del progetto</h2>' + toggle('completed', 'Completate', ui.completed) + '</div>' +
-    actionRows(openActions(actions).sort((a, b) => Number(b.list === 'next') - Number(a.list === 'next') || byTitle(a, b)), { inProject: true });
+    actionRows(openActions(actions).sort((a, b) => Number(b.list === 'next') - Number(a.list === 'next') || byTitle(a, b)), { inProject: true }) + renderChecklist(project);
+}
+function renderChecklist(project) {
+  const steps = project.checklist;
+  const done = steps.filter(step => step.done).length;
+  const attrs = 'data-project="' + e(project.id) + '"';
+  const rows = steps.map((step, index) => {
+    const stepAttrs = attrs + ' ' + idAttr(step.id);
+    return '<li class="checklist-step' + (step.done ? ' done' : '') + '">' +
+      cmd('checklist-toggle', '<span class="step-square" aria-hidden="true">' + (step.done ? '✓' : '') + '</span>',
+        stepAttrs + ' aria-pressed="' + step.done + '" aria-label="' + e((step.done ? 'Riapri step ' : 'Completa step ') + step.title) + '"', 'check') +
+      '<div class="checklist-body">' +
+        cmd('checklist-edit', e(step.title), stepAttrs + ' aria-label="' + e('Modifica step ' + step.title) + '"', 'action-title') +
+      '</div><div class="checklist-controls">' +
+      (!step.done && !project.archived ? cmd('checklist-action', 'Crea next action', stepAttrs + ' aria-label="' + e('Crea next action: ' + step.title) + '"', 'secondary') : '') +
+      cmd('checklist-up', '↑', stepAttrs + ' aria-label="' + e('Sposta su: ' + step.title) + '"' + (index === 0 ? ' disabled' : ''), 'quiet step-move') +
+      cmd('checklist-down', '↓', stepAttrs + ' aria-label="' + e('Sposta giù: ' + step.title) + '"' + (index === steps.length - 1 ? ' disabled' : ''), 'quiet step-move') +
+      '</div></li>';
+  }).join('');
+  return '<section class="subsection checklist" aria-labelledby="checklist-heading">' +
+    '<div class="group-title"><h2 id="checklist-heading">Checklist ' + tag(done + '/' + steps.length) + '</h2>' +
+    cmd('checklist-add', '+ Aggiungi step', attrs, 'secondary') + '</div>' +
+    '<p class="muted checklist-help">Step di pianificazione del progetto, separati dalle azioni. Scegli quali trasformare in Next Actions e spunta gli step quando li ritieni conclusi.</p>' +
+    (rows ? '<ul class="actions checklist-list">' + rows + '</ul>' : empty('Nessuno step pianificato. Aggiungi uno o più step per orientare le prossime azioni.')) + '</section>';
 }
 function related(records, section) {
   return records.length ? '<ul class="related">' + records.map(item =>
@@ -486,6 +514,61 @@ function edit(kind, key, defaults = {}) {
   form.querySelector('input:not([type=hidden]), textarea')?.focus();
 }
 
+function checklistProject(projectId) {
+  const record = get('project', projectId);
+  if (!record || !dataOf(record) || hasConflict(record)) throw new Error('Il progetto è cambiato. Riaprilo e risolvi eventuali conflitti.');
+  return record;
+}
+function checklistEditor(projectId, stepId = '') {
+  const record = checklistProject(projectId);
+  const initial = dataOf(record);
+  const step = initial.checklist.find(item => item.id === stepId);
+  if (stepId && !step) throw new Error('Lo step non è più disponibile.');
+  formSession = { kind: 'project', id: projectId, initial, expected: headsKey(record), stepId };
+  $('#dialog-content').innerHTML = '<div class="dialog-heading"><h2 id="dialog-title">' +
+    (step ? 'Modifica step' : 'Aggiungi step alla checklist') + '</h2>' +
+    cmd('cancel', '×', 'aria-label="Chiudi"', 'quiet close') + '</div>' +
+    '<form id="checklist-form">' +
+    (step ? field('title', 'Step', step.title, { required: true }) :
+      '<label>Uno step per riga<textarea name="steps" rows="6" maxlength="12000" required placeholder="Definire il risultato atteso…"></textarea></label>') +
+    '<p id="checklist-error" class="form-error" role="alert"></p>' +
+    '<div class="dialog-footer">' + (step ? cmd('checklist-delete', 'Elimina step', '', 'danger') : '') +
+    cmd('cancel', 'Annulla', '', 'quiet') + '<button class="primary">Salva</button></div></form>';
+  if (!dialog.open) dialog.showModal();
+  $('#checklist-form input, #checklist-form textarea')?.focus();
+}
+async function saveChecklistEditor(form) {
+  const { id, expected, initial, stepId } = formSession;
+  const values = new FormData(form);
+  const titles = stepId ? [values.get('title').trim()] :
+    values.get('steps').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  if (!titles.length || titles.some(title => !title || title.length > 180)) {
+    throw new Error('Inserisci almeno uno step, da 1 a 180 caratteri per riga.');
+  }
+  const checklist = stepId ? initial.checklist.map(step => step.id === stepId ? { ...step, title: titles[0] } : step) :
+    [...initial.checklist, ...titles.map(title => ({ id: crypto.randomUUID(), title, done: false }))];
+  await commit({ kind: 'project', id, expected, data: { ...initial, checklist } }, 'Checklist aggiornata.');
+  dialog.close();
+}
+async function changeChecklist(projectId, stepId, operation) {
+  const record = checklistProject(projectId);
+  const data = dataOf(record);
+  const checklist = [...data.checklist];
+  const index = checklist.findIndex(step => step.id === stepId);
+  if (index < 0) throw new Error('Lo step non è più disponibile.');
+  if (operation === 'toggle') checklist[index] = { ...checklist[index], done: !checklist[index].done };
+  else {
+    const target = index + (operation === 'up' ? -1 : 1);
+    if (target < 0 || target >= checklist.length) return;
+    [checklist[index], checklist[target]] = [checklist[target], checklist[index]];
+  }
+  await commit(changeFor(record, { ...data, checklist }));
+  const command = 'checklist-' + operation;
+  const selector = '[data-command="' + command + '"][data-id="' + stepId + '"]';
+  (view.querySelector(selector + ':not(:disabled)') ||
+    view.querySelector('[data-command="checklist-edit"][data-id="' + stepId + '"]'))?.focus({ preventScroll: true });
+}
+
 function showActionFields(form) {
   const list = form.elements.list.value;
   form.querySelectorAll('[data-list-fields]').forEach(section => {
@@ -513,7 +596,7 @@ function conflict(kind, key) {
     followUpOn: 'Sollecito', completedOn: 'Completamento', role: 'Ruolo', outcome: 'Risultato',
     cycle: 'Ciclo', why: 'Perché', baseline: 'Situazione attuale', measure: 'Misura', tactics: 'Azioni sotto controllo',
     progress: 'Avanzamento', archived: 'Archiviato', start: 'Inizio', end: 'Fine', purpose: 'Scopo', vision: 'Visione',
-    dimension: 'Categoria', description: 'Descrizione', week: 'Settimana', action: 'Azione',
+    dimension: 'Categoria', description: 'Descrizione', week: 'Settimana', action: 'Azione', checklist: 'Checklist',
   };
   const referent = { time: 'category', energy: 'category', project: 'project', goal: 'goal', role: 'role', cycle: 'cycle', action: 'action' };
   const diff = new Set(Object.keys(names).filter(field =>
@@ -521,6 +604,7 @@ function conflict(kind, key) {
   function displayValue(field, value) {
     if (field === 'list') return lists[value];
     if (field === 'tags') return value.map(key => planningTags[key]).join(', ');
+    if (field === 'checklist') return value.map(step => (step.done ? '☑ ' : '☐ ') + step.title).join('\n') || 'Nessuno step';
     if (Array.isArray(value)) return value.map(id => named('category', id) || 'Valore non disponibile').join(', ');
     if (referent[field] && value) return named(referent[field], value) || 'Voce non disponibile';
     if (typeof value === 'boolean') return value ? 'Sì' : 'No';
@@ -587,6 +671,7 @@ async function handleEdit(form) {
 
 function go(section, id = '') {
   $('#more').open = false;
+  completedProject = '';
   ui.section = section;
   ui.detail = id;
   ui.completed = false;
@@ -674,6 +759,27 @@ async function runCommand(button) {
       edit(kind, id, defaults);
       break;
     }
+    case 'checklist-add': checklistEditor(project); break;
+    case 'checklist-edit': checklistEditor(project, id); break;
+    case 'checklist-toggle': await changeChecklist(project, id, 'toggle'); break;
+    case 'checklist-up': await changeChecklist(project, id, 'up'); break;
+    case 'checklist-down': await changeChecklist(project, id, 'down'); break;
+    case 'checklist-delete': {
+      const { id: projectId, initial, expected, stepId } = formSession;
+      if (confirm('Eliminare questo step dalla checklist? Le azioni già create non verranno modificate.')) {
+        await commit({ kind: 'project', id: projectId, expected,
+          data: { ...initial, checklist: initial.checklist.filter(step => step.id !== stepId) } }, 'Step eliminato.');
+        dialog.close();
+      }
+      break;
+    }
+    case 'checklist-action': {
+      const data = dataOf(checklistProject(project));
+      const step = data.checklist.find(item => item.id === id);
+      if (!step || step.done || data.archived) throw new Error('Lo step non è disponibile per una nuova azione.');
+      edit('action', undefined, { title: step.title, project, list: 'next' });
+      break;
+    }
     case 'cancel': dialog.close(); break;
     case 'planning-filter':
       ui.planningFilter = button.dataset.tag;
@@ -694,11 +800,18 @@ async function runCommand(button) {
         view.querySelector('.planning-filter[aria-pressed="true"]'))?.focus({ preventScroll: true });
       break;
     }
-    case 'complete':
+    case 'checklist-dismiss': completedProject = ''; render(); break;
+    case 'complete': {
+      const action = dataOf(get('action', id));
       await changeAction(id, data => ({ completedOn: data.completedOn ? '' : today() }));
+      if (ui.section === 'next' && action?.list === 'next') {
+        completedProject = action.completedOn ? '' : action.project;
+        render();
+      }
       (view.querySelector('[data-command="complete"][data-id="' + id + '"]') ||
         view.querySelector('#completed') || view.querySelector('h1'))?.focus({ preventScroll: true });
       break;
+    }
     case 'promote':
       await changeAction(id, () => ({ list: 'next' }), 'Azione aggiunta a Next Actions.');
       break;
@@ -754,12 +867,17 @@ document.addEventListener('click', event => {
 dialog.addEventListener('close', () => { if (!dialog.open) pendingTransfer = undefined; });
 document.addEventListener('submit', event => {
   const form = event.target;
-  if (!['quick', 'edit-form', 'plan-form', 'export-form'].includes(form.id)) return;
+  if (!['quick', 'edit-form', 'plan-form', 'export-form', 'checklist-form'].includes(form.id)) return;
   event.preventDefault();
   const submit = form.querySelector('button:not([type=button])');
   if (submit?.disabled) return;
   if (submit) submit.disabled = true;
   const run = async () => {
+    if (form.id === 'checklist-form') {
+      $('#checklist-error').textContent = '';
+      await saveChecklistEditor(form);
+      return;
+    }
     if (form.id === 'edit-form') {
       $('#form-error').textContent = '';
       await handleEdit(form);
@@ -787,6 +905,7 @@ document.addEventListener('submit', event => {
   };
   run().catch(error => {
     if (form.id === 'edit-form' && $('#form-error')) $('#form-error').textContent = error.message;
+    else if (form.id === 'checklist-form' && $('#checklist-error')) $('#checklist-error').textContent = error.message;
     else if (form.id === 'export-form' && $('#export-error')) $('#export-error').textContent = error.message;
     else report(error);
   }).finally(() => { if (submit) submit.disabled = false; });

@@ -1,6 +1,6 @@
 const scope = self.registration.scope;
 const prefix = 'gestione-personale:' + scope + ':';
-const cacheName = prefix + '1.3';
+const cacheName = prefix + '1.4';
 const resources = [
   'index.html', 'stile.css', 'app.mjs', 'modello.mjs', 'archivio.mjs',
   'manifest.webmanifest', 'icona-192.png', 'icona-512.png',
